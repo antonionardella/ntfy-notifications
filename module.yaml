@@ -21,7 +21,8 @@ platforms:
   - linux_arm64
   - darwin_arm64
   - windows_amd64
-
+require:
+  core: ">=0.1.0-beta.1"
 # Every setting this module reads. Left without a topic, the module runs and
 # sends nothing. A key not named here is refused before the process starts.
 options:
