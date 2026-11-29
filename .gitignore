@@ -1,0 +1,13 @@
+.DS_Store
+.pnpm-store/
+/.core/
+/client/dist/
+/client/node_modules/
+/dist/
+/ui/dist/
+/ui/node_modules/
+/.claude/
+/dist-bundles/
+/.ui-stamp
+/ntfy-notifications
+/ntfy-notifications_*

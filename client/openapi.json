@@ -1,0 +1,81 @@
+{
+  "info": {
+    "title": "ntfy-notifications",
+    "version": "0.1.0",
+    "description": "The routes ntfy-notifications serves. Every path is relative to the mount the host assigns, and the host serves this document rebased under it at \u003cmount\u003e/openapi.json."
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/modules/com.github.aux.antonionardella.ntfy-notifications/test": {
+      "post": {
+        "operationId": "send-test",
+        "summary": "Send a test message",
+        "description": "Sends one message so a person can tell the account works, or, with a kind, the message of that type as its saved rule writes it: its title, text, priority, tags and picture, filled in with sample values and marked Test. A type that is switched off is sent too. For a camera picture it uses the first printer (by serial) with a camera chosen, and for a thumbnail the first printer with a print file on record. A picture that could not be got is reported in picture_problem and the text is sent without it. The host takes operate_resource on the module's instance before this is called. Refused with 409 NOT_CONFIGURED while ntfy_topic is empty, with 400 UNKNOWN_KIND for a type this module does not have, and with 502 SEND_FAILED, carrying ntfy's reason, when ntfy does not take it.",
+        "responses": {
+          "200": {
+            "description": "ntfy took the message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sent": {
+                      "type": "boolean"
+                    },
+                    "printer": {
+                      "type": "string",
+                      "description": "The printer the sample was written for. Empty for the plain test."
+                    },
+                    "picture": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "thumbnail",
+                        "camera"
+                      ],
+                      "description": "The picture that went with the message."
+                    },
+                    "picture_problem": {
+                      "type": "string",
+                      "description": "Why a picture the rule asks for did not go with the message. Empty when none was asked for or it went."
+                    }
+                  },
+                  "required": [
+                    "sent",
+                    "printer",
+                    "picture",
+                    "picture_problem"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "started",
+                      "finished",
+                      "failed",
+                      "cancelled",
+                      "attention",
+                      "lost"
+                    ],
+                    "description": "The message type to test. Left out, the plain account test is sent."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

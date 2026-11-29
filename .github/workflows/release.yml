@@ -1,0 +1,60 @@
+name: Publish to Plugin Marketplace
+
+# Runs when a GitHub release is published. Prusa's reusable workflow builds the
+# release from this commit, signs it and submits it for review. See the README,
+# "Publishing to the marketplace", for the one-time setup it needs.
+on:
+  release:
+    types: [published]
+
+jobs:
+  # The extension's id comes from the module path in go.mod, and the
+  # marketplace lets only a repository of the same GitHub account publish under
+  # it. This stops a release whose go.mod still carries the placeholder owner, or
+  # another account's, before the signing key is anywhere near it.
+  guard:
+    name: The module belongs to this account
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check the owner in go.mod
+        env:
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+        run: |
+          have=$(sed -n 's/^module //p' go.mod | tr -d '[:space:]')
+          owner=$(printf '%s' "$have" | cut -d/ -f2)
+          want=$(printf '%s' "$REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          case "$have" in
+            github.com/*/*) ;;
+            *) echo "::error::go.mod says module '$have', which is not github.com/<owner>/<name>"; exit 1 ;;
+          esac
+          if [ "$owner" = antonionardella ]; then
+            echo "::error::go.mod still has the placeholder owner. Run: sh scripts/set-owner.sh $want"
+            exit 1
+          fi
+          if [ "$owner" != "$want" ]; then
+            echo "::error::go.mod says the owner is '$owner', but this repository belongs to '$want'. Run: sh scripts/set-owner.sh $want"
+            exit 1
+          fi
+          echo "module $have belongs to $want"
+
+  publish:
+    needs: guard
+    uses: prusa3d/prusa-connect-marketplace-publish/.github/workflows/publish.yml@v1
+    with:
+      path: .
+      # What builds ui/dist. It runs on the runner, which has Node and Go.
+      bundle-command: LOCKED=1 sh scripts/ui-steps.sh
+      # Prusa Connect into .core/ (the SDK is not published yet): the release this
+      # was built and tested against, the same one .core-version pins.
+      core-ref: v0.1.0-beta.1
+    secrets:
+      PRUSA_CONNECT_EXTENSION_SIGNING_KEY: ${{ secrets.PRUSA_CONNECT_EXTENSION_SIGNING_KEY }}
+    permissions:
+      contents: read
+      id-token: write # lets the run prove which repository, workflow and builder it is
+      attestations: write # the build provenance of the archive and every binary
