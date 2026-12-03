@@ -46,6 +46,29 @@ type testKit struct {
 	lastPrint func(ctx context.Context, id string) (testPrint, bool)
 	thumbnail func(ctx context.Context, s Settings, deviceID, filePath string) ([]byte, string, error)
 	snapshot  func(ctx context.Context, s Settings, camera string) ([]byte, string, error)
+
+	// status says what the module can tell of itself. Nil says only whether it
+	// is set up.
+	status func() statusReport
+}
+
+// principalKey is the key of the person a request is for in its context.
+type principalKey struct{}
+
+// withPrincipal says whom the work done under ctx is for: the person the host
+// authorized for the request, as routesapi.PrincipalOf gives them. The printers
+// and prints a test reads are asked for as them, so that a printer they may not
+// observe never appears in what is sent or answered.
+func withPrincipal(ctx context.Context, principal string) context.Context {
+	return context.WithValue(ctx, principalKey{}, principal)
+}
+
+// principalOf is whom the work under ctx is for, and empty, which the host reads
+// as the module's own work, when it is for nobody in particular.
+func principalOf(ctx context.Context) string {
+	principal, _ := ctx.Value(principalKey{}).(string)
+
+	return principal
 }
 
 // testReport is what the test did, for the person who pressed the button.

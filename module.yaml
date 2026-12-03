@@ -9,7 +9,7 @@
 
 name: ntfy-notifications
 kind: sink
-version: 0.1.0
+version: 0.1.1
 license: MIT
 title: ntfy Notifications
 summary: Sends a ntfy notification when a print starts, finishes or fails, or a printer needs you.
@@ -21,8 +21,7 @@ platforms:
   - linux_arm64
   - darwin_arm64
   - windows_amd64
-require:
-  core: ">=0.1.0-beta.1"
+
 # Every setting this module reads. Left without a topic, the module runs and
 # sends nothing. A key not named here is refused before the process starts.
 options:
@@ -209,12 +208,12 @@ egress:
     ports: [80, 443, 2586, 8080, 8443]
     from: process
     why: Sends the notifications to the ntfy server the operator names, ntfy.sh unless changed.
-    sends: Per message the topic, a title, the printer name, the file name, the outcome, the times, optionally a picture, and the access token if set. Nothing else.
+    sends: "The topic, priority, tags, and a title and text from the print: printer name, file name, outcome, progress, time printed, filament used, start and end times, a printer dialog's title and text. Optionally a picture, and the access token if set. Test messages carry sample values."
   - option: connect_url
     ports: [80, 443, 8080, 8443]
     from: process
     why: Asks this Prusa Connect server for the thumbnail of a print file or a camera picture, to attach to a message.
-    sends: Only the API token, in a request for one picture.
+    sends: "The API token, and in the address of the request which printer and print file (a thumbnail) or which camera (a snapshot) the picture is of."
 
 # Read the print events of every printer, so the module knows when a job
 # starts and settles and when a printer needs you.

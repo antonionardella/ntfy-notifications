@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { KINDS, MAX_PRIORITY, MIN_PRIORITY, TAGS_FOR } from './form';
+import { STATUS_KEYS } from './status';
 
 // A text the page draws is looked up by key at run time, so a key that is not
 // in the locale shows as the key itself and nothing fails. These tests find
@@ -43,6 +44,7 @@ for (const image of ['none', 'thumbnail', 'camera']) {
 for (const image of ['thumbnail', 'camera'])
   built.add(`ntfy.image.sample.${image}`);
 for (const group of ['prints', 'problems']) built.add(`ntfy.group.${group}`);
+for (const key of STATUS_KEYS) built.add(key);
 
 describe('the texts of the page', () => {
   it('are all in the locale', () => {

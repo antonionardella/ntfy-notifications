@@ -41,6 +41,29 @@ differs is the sender, and what that changes.
   a tag that is an emoji short code is shown as that emoji, anything else as a
   label.
 
+## Telling the person what is wrong
+
+The page can only be trusted if it can tell a message that was not sent from a
+print that was never heard of. Two things fail where only the server's log shows
+them: Connect refusing the event subscription (the extension was installed
+without `-approve`, so it holds no `observe`), and ntfy refusing a message after
+the event arrived. The test button exercises neither, which is how an extension
+can pass every test and send nothing.
+
+The follower also records what it decided about each event it follows, with the
+reason (`decide` in `follower.go`): made into a message, no topic, muted,
+switched off, empty, duplicate, queue full, unreadable. Each is a legitimate way
+for a print to pass without a message, so none is an error and none would leave a
+trace; they go to the log and to the page.
+
+`status.go` keeps what the follower and the outbox already know, and
+`GET /status` (a read, so `view_resource`) hands it to the page: whether a
+subscription is open and has not failed, the error Connect gave, how many events
+arrived and when, and the outcome of the last message. A subscription counts as
+listening once it has delivered a window or stayed open without an error for a
+few seconds, because a taken subscription may be quiet for hours. The page polls
+every few seconds while it is open.
+
 ## Left out on purpose
 
 - The Tasmota Plugs integration (`{energy}`, `{cost}`) of the Pushover module. It

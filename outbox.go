@@ -37,9 +37,12 @@ type work func(ctx context.Context) (Message, bool)
 type outbox struct {
 	queue   chan work
 	deliver func(context.Context, Message) error
-	log     *slog.Logger
-	waits   []time.Duration
-	limit   time.Duration
+	// done, when set, is told what became of each message once it is no longer
+	// being tried: sent, refused for good, or given up on.
+	done  func(Message, error)
+	log   *slog.Logger
+	waits []time.Duration
+	limit time.Duration
 	// prep is how many pieces of work run at once, and ahead is how many
 	// finished or unfinished messages may wait for the one being sent. Together
 	// they bound the pictures held in memory while ntfy is unreachable.
@@ -142,11 +145,19 @@ func (o *outbox) sender(ctx context.Context, slots <-chan *slot) {
 	}
 }
 
+// report tells what became of a message, if anyone asked.
+func (o *outbox) report(m Message, err error) {
+	if o.done != nil {
+		o.done(m, err)
+	}
+}
+
 func (o *outbox) send(ctx context.Context, m Message) {
 	for attempt := 0; ; attempt++ {
 		err := o.deliver(ctx, m)
 		if err == nil {
 			o.log.InfoContext(ctx, "notification sent", "title", m.Title)
+			o.report(m, nil)
 
 			return
 		}
@@ -154,12 +165,14 @@ func (o *outbox) send(ctx context.Context, m Message) {
 		failed, ok := errors.AsType[*sendError](err)
 		if !ok || !failed.Temporary {
 			o.log.WarnContext(ctx, "notification not sent", "title", m.Title, "error", err)
+			o.report(m, err)
 
 			return
 		}
 
 		if attempt >= len(o.waits) {
 			o.log.WarnContext(ctx, "gave up sending a notification", "title", m.Title, "attempts", attempt+1, "error", err)
+			o.report(m, err)
 
 			return
 		}

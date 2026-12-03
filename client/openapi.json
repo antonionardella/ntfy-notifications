@@ -1,11 +1,151 @@
 {
   "info": {
     "title": "ntfy-notifications",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "The routes ntfy-notifications serves. Every path is relative to the mount the host assigns, and the host serves this document rebased under it at \u003cmount\u003e/openapi.json."
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/modules/com.github.aux.antonionardella.ntfy-notifications/status": {
+      "get": {
+        "operationId": "get-status",
+        "summary": "What the extension can tell of itself",
+        "description": "Whether this extension is set up, whether Prusa Connect delivers print events to it, what it decided about the last print event, and what became of the last notification. A module that was installed without the permission to read events, or whose messages ntfy refuses, otherwise fails where only the server's log shows it. Everything is since the module started. It reads no setting and sends nothing. The host takes view_resource on the module's instance before this is called.",
+        "responses": {
+          "200": {
+            "description": "What the extension can tell of itself.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "configured": {
+                      "type": "boolean",
+                      "description": "Whether a topic is set, so messages can be sent."
+                    },
+                    "listening": {
+                      "type": "boolean",
+                      "description": "Whether a subscription to Connect's print events is open and has not failed."
+                    },
+                    "last_error": {
+                      "type": "string",
+                      "description": "Why the last subscription to print events failed, as Connect said. Empty when none has."
+                    },
+                    "last_error_at": {
+                      "type": "string",
+                      "description": "When it failed, RFC 3339 in UTC. Empty when none has."
+                    },
+                    "events": {
+                      "type": "integer",
+                      "description": "How many print events have arrived."
+                    },
+                    "last_event_at": {
+                      "type": "string",
+                      "description": "When the last one arrived, RFC 3339 in UTC. Empty when none has."
+                    },
+                    "last_message": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "description": "The title of the message."
+                            },
+                            "at": {
+                              "type": "string",
+                              "description": "When it was sent or given up on, RFC 3339 in UTC."
+                            },
+                            "ok": {
+                              "type": "boolean",
+                              "description": "Whether ntfy took it."
+                            },
+                            "reason": {
+                              "type": "string",
+                              "description": "Why ntfy did not take it. Empty when it did. It never holds the access token."
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "at",
+                            "ok",
+                            "reason"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "What became of the last notification, or null when none has been sent or given up on."
+                    },
+                    "last_event": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "event": {
+                              "type": "string",
+                              "description": "The type of the event, as Prusa Connect names it."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "description": "The type of message it called for, such as finished, when that was worked out."
+                            },
+                            "printer": {
+                              "type": "string",
+                              "description": "The printer's name, or empty when it was not known."
+                            },
+                            "decision": {
+                              "type": "string",
+                              "enum": [
+                                "queued",
+                                "no_topic",
+                                "muted",
+                                "switched_off",
+                                "empty",
+                                "duplicate",
+                                "queue_full",
+                                "unreadable"
+                              ],
+                              "description": "What the extension decided: queued (a message is being sent), no_topic, muted (the printer is muted), switched_off (that type of message is off), empty (the templates came out empty), duplicate (already told about), queue_full, or unreadable."
+                            },
+                            "at": {
+                              "type": "string",
+                              "description": "When it was decided, RFC 3339 in UTC."
+                            }
+                          },
+                          "required": [
+                            "event",
+                            "kind",
+                            "printer",
+                            "decision",
+                            "at"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "What the extension decided about the last print event it follows, or null when none has come."
+                    }
+                  },
+                  "required": [
+                    "configured",
+                    "listening",
+                    "last_error",
+                    "last_error_at",
+                    "events",
+                    "last_event_at",
+                    "last_message",
+                    "last_event"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/modules/com.github.aux.antonionardella.ntfy-notifications/test": {
       "post": {
         "operationId": "send-test",

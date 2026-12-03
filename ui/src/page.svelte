@@ -14,6 +14,17 @@
 
   import { hideApplying, showApplying } from './applying';
   import { isRefused } from './refused';
+  import {
+    STATUS_EVERY,
+    decisionLine,
+    eventLine,
+    eventsLine,
+    messageLine,
+    needsGrantHint,
+    readableTime,
+    type Line,
+    type Status,
+  } from './status';
   import Choice from './choice.svelte';
   import {
     KINDS,
@@ -115,6 +126,52 @@
   };
 
   void load();
+
+  // What the extension says of itself: whether print events reach it, and what
+  // became of the last message. It is asked again every few seconds for as long
+  // as the page is open, because the state it shows is the one a person comes
+  // to this page to find out.
+  let status = $state<Status | undefined>();
+  let statusProblem = $state('');
+
+  const loadStatus = async (): Promise<void> => {
+    try {
+      status = await bind(host.client).getStatus({}, host.signal);
+      statusProblem = '';
+    } catch (error) {
+      if (host.signal.aborted) return;
+      statusProblem = isRefused(error)
+        ? t('ntfy.error.status_refused')
+        : messageOf(error);
+    }
+  };
+
+  void loadStatus();
+  const statusTimer = setInterval(() => void loadStatus(), STATUS_EVERY);
+  host.signal.addEventListener('abort', () => clearInterval(statusTimer), {
+    once: true,
+  });
+
+  const statusLines = $derived<Line[]>(
+    status === undefined
+      ? []
+      : [
+          eventsLine(status),
+          eventLine(status, readableTime),
+          decisionLine(status, readableTime, (kind) => t(`ntfy.kind.${kind}`)),
+          messageLine(status, readableTime),
+        ].filter((line): line is Line => line !== null),
+  );
+  const TONE_CLASS: Record<Line['tone'], string> = {
+    ok: '',
+    bad: 'text-destructive-text',
+    wait: 'text-muted-foreground',
+  };
+  const TONE_MARK: Record<Line['tone'], string> = {
+    ok: '✓',
+    bad: '✕',
+    wait: '…',
+  };
 
   const found = $derived(form ? problems(form, form.saved) : {});
   const valid = $derived(Object.keys(found).length === 0);
@@ -360,6 +417,36 @@
     <Alert variant="destructive">
       <AlertDescription>{failure}</AlertDescription>
     </Alert>
+  {/if}
+
+  {#if status !== undefined || statusProblem !== ''}
+    <Card>
+      <CardContent class="flex flex-col gap-2">
+        <div class="flex flex-col gap-1">
+          <h2 class="text-base font-medium">{t('ntfy.status.title')}</h2>
+          <p class="text-sm text-muted-foreground">
+            {t('ntfy.status.description')}
+          </p>
+        </div>
+        {#if statusProblem}
+          <p class="text-sm text-destructive-text">
+            {t('ntfy.status.unavailable', { reason: statusProblem })}
+          </p>
+        {/if}
+        {#each statusLines as line (line.key)}
+          <p class={['text-sm', TONE_CLASS[line.tone]]}>
+            <span aria-hidden="true">{TONE_MARK[line.tone]}</span>
+            {t(line.key, line.params)}
+          </p>
+        {/each}
+        {#if status && needsGrantHint(status)}
+          <p class="text-sm">{t('ntfy.status.grant.hint')}</p>
+          <code class="rounded bg-muted px-2 py-1 text-xs break-all">
+            {t('ntfy.status.grant.command')}
+          </code>
+        {/if}
+      </CardContent>
+    </Card>
   {/if}
 
   {#if form && resource}

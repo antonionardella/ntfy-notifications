@@ -52,7 +52,7 @@ import (
 // manifest's, and the host holds the two to each other.
 const (
 	name    = "ntfy-notifications"
-	release = extension.Version("0.1.0")
+	release = extension.Version("0.1.1")
 )
 
 // held is the settings this module is running on. It is an atomic value because
@@ -128,12 +128,20 @@ func run() error {
 	devices := deviceapi.NewClient(conn)
 	pictures := &connectAPI{client: connectClient}
 
-	// What the per-type tests reach: the printers the host knows, the print each
-	// last had, and the two kinds of picture.
+	// What the page's status shows: whether print events arrive, and what
+	// became of the last message.
+	act := newActivity()
+
+	// What the per-type tests reach: the printers, the print each last had, and
+	// the two kinds of picture. A test runs for a person, so the printers and
+	// prints are asked for as that person (see withPrincipal): a printer they
+	// cannot observe is neither in the message nor in the answer. The follower
+	// below asks for none, and so as the module itself, which is whom the
+	// events it follows belong to.
 	kit := testKit{
 		printers: func(ctx context.Context, most int) ([]testPrinter, error) {
 			return collectPrinters(ctx, most, func(ctx context.Context, offset, limit int) ([]testPrinter, int, error) {
-				page, err := devices.List(ctx, deviceapi.ListParams{Limit: limit, Offset: offset})
+				page, err := devices.List(ctx, deviceapi.ListParams{Limit: limit, Offset: offset, Principal: principalOf(ctx)})
 				if err != nil {
 					return nil, 0, err
 				}
@@ -147,7 +155,7 @@ func run() error {
 			})
 		},
 		lastPrint: func(ctx context.Context, id string) (testPrint, bool) {
-			jobs, err := devices.Jobs(ctx, deviceapi.JobsParams{ID: id})
+			jobs, err := devices.Jobs(ctx, deviceapi.JobsParams{ID: id, Principal: principalOf(ctx)})
 			if err != nil {
 				return testPrint{}, false
 			}
@@ -156,6 +164,7 @@ func run() error {
 		},
 		thumbnail: pictures.Thumbnail,
 		snapshot:  pictures.Snapshot,
+		status:    func() statusReport { return act.report(settings().configured()) },
 	}
 
 	maps.Copy(serves, methods(send, kit))
@@ -166,9 +175,11 @@ func run() error {
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	box := newOutbox(send, log)
+	box.done = func(m Message, err error) { act.delivered(m, err, settings().target().secrets()...) }
 
 	events := &follower{
 		log: log,
+		act: act,
 		subscribe: func(ctx context.Context, p busapi.SubscribeParams, on func(busapi.Window) error) error {
 			return busapi.Subscribe(ctx, conn, p, on)
 		},
@@ -248,6 +259,18 @@ func methods(send func(context.Context, Message) error, kit testKit) wirerpc.Met
 func routes(send func(context.Context, Message) error, kit testKit) http.Handler {
 	mux := http.NewServeMux()
 
+	// What the module can say about itself, so the page can show why nothing
+	// arrives: whether the host delivers print events, and what became of the
+	// last message. It reads no setting and sends nothing.
+	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
+		report := statusReport{Configured: settings().configured()}
+		if kit.status != nil {
+			report = kit.status()
+		}
+
+		answer(w, http.StatusOK, report)
+	})
+
 	mux.HandleFunc("POST /test", func(w http.ResponseWriter, r *http.Request) {
 		if !settings().configured() {
 			refuse(w, r, NotConfigured.New("ntfy_topic is not set"))
@@ -293,7 +316,7 @@ func routes(send func(context.Context, Message) error, kit testKit) http.Handler
 		// The pictures have their own budget, and the send its own time after
 		// them, so a camera that is down cannot leave the send with none.
 		if ask.Kind != "" {
-			composing, stop := context.WithTimeout(r.Context(), 30*time.Second)
+			composing, stop := context.WithTimeout(withPrincipal(r.Context(), routesapi.PrincipalOf(r)), 30*time.Second)
 			message, report = kit.compose(composing, s, ask.Kind, time.Now())
 
 			stop()

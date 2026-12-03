@@ -32,11 +32,38 @@ jobs:
             github.com/*/*) ;;
             *) echo "::error::go.mod says module '$have', which is not github.com/<owner>/<name>"; exit 1 ;;
           esac
+          if [ "$owner" = antonionardella ]; then
+            echo "::error::go.mod still has the placeholder owner. Run: sh scripts/set-owner.sh $want"
+            exit 1
+          fi
           if [ "$owner" != "$want" ]; then
             echo "::error::go.mod says the owner is '$owner', but this repository belongs to '$want'. Run: sh scripts/set-owner.sh $want"
             exit 1
           fi
           echo "module $have belongs to $want"
+      # The marketplace reads the version from module.yaml of the commit the tag
+      # points at, and a tag made before the version bump was pushed points at the
+      # commit without it. That publishes the old version again, or fails with a
+      # message in the middle of the build; this says it first.
+      - name: The tag is the version the manifest declares
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(sed -n 's/^version: *//p' module.yaml | head -n 1 | tr -d '[:space:]"')
+          binary=$(sed -n 's/.*extension\.Version("\([^"]*\)").*/\1/p' main.go | head -n 1)
+          if [ "${TAG#v}" != "$version" ]; then
+            echo "::error::This release is tagged '$TAG', but module.yaml in the tagged commit says version $version. Commit and push the version bump first, then create the release from that commit: sh scripts/release.sh"
+            exit 1
+          fi
+          if [ "$binary" != "$version" ]; then
+            echo "::error::main.go reports version '$binary' and module.yaml declares '$version'. Make them the same."
+            exit 1
+          fi
+          if ! grep -qF "## $version" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## $version' section."
+            exit 1
+          fi
+          echo "releasing $version"
 
   publish:
     needs: guard

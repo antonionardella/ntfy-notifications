@@ -431,3 +431,13 @@ func TestAPictureThatTakesTheWholeBudgetDoesNotStarveTheSend(t *testing.T) {
 		t.Fatalf("the send had an expired context (%v): %d %s", sendErr, rec.Code, rec.Body)
 	}
 }
+
+// httptestRecorder calls the routes with a kit.
+func httptestRecorder(t *testing.T, kit testKit, method, path string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	routes(func(context.Context, Message) error { return nil }, kit).ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+
+	return rec
+}

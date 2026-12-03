@@ -6,11 +6,22 @@ import type { operations } from "./module-api.js";
 
 /** Every operation the document declares, keyed by its operationId. */
 export const operationTable = {
+  "get-status": { id: "get-status", method: "GET", path: "/api/v1/modules/com.github.aux.antonionardella.ntfy-notifications/status", response: "json", anonymous: false },
   "send-test": { id: "send-test", method: "POST", path: "/api/v1/modules/com.github.aux.antonionardella.ntfy-notifications/test", body: "application/json", response: "json", anonymous: false },
 } as const satisfies Record<string, Operation>;
 
 /** The routes of module com.github.aux.antonionardella.ntfy-notifications, one method per operation, bound to one transport. */
 export interface Operations {
+  /**
+   * GET /api/v1/modules/com.github.aux.antonionardella.ntfy-notifications/status
+   *
+   * What the extension can tell of itself
+   */
+  getStatus(
+    request?: Record<string, never>,
+    signal?: AbortSignal,
+  ): Promise<operations["get-status"]["responses"][200]["content"]["application/json"]>;
+
   /**
    * POST /api/v1/modules/com.github.aux.antonionardella.ntfy-notifications/test
    *
@@ -27,6 +38,7 @@ export interface Operations {
 /** bindOperations closes every operation over the transport that sends it. */
 export function bindOperations(transport: Transport): Operations {
   return {
+    getStatus: (request = {}, signal) => transport.call(operationTable["get-status"], request, signal),
     sendTest: (request = {}, signal) => transport.call(operationTable["send-test"], request, signal),
   };
 }

@@ -20,7 +20,7 @@
     "generate:types": "openapi-typescript openapi.json -o src/generated/module-api.ts"
   },
   "peerDependencies": {
-    "@prusa/connect": "0.1.0"
+    "@prusa/connect": "0.1.1"
   },
   "devDependencies": {
     "openapi-typescript": "7.13.0",

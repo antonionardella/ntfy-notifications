@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/v1/modules/com.github.aux.antonionardella.ntfy-notifications/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the extension can tell of itself
+         * @description Whether this extension is set up, whether Prusa Connect delivers print events to it, what it decided about the last print event, and what became of the last notification. A module that was installed without the permission to read events, or whose messages ntfy refuses, otherwise fails where only the server's log shows it. Everything is since the module started. It reads no setting and sends nothing. The host takes view_resource on the module's instance before this is called.
+         */
+        get: operations["get-status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules/com.github.aux.antonionardella.ntfy-notifications/test": {
         parameters: {
             query?: never;
@@ -36,6 +56,66 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "get-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the extension can tell of itself. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Whether a topic is set, so messages can be sent. */
+                        configured: boolean;
+                        /** @description Whether a subscription to Connect's print events is open and has not failed. */
+                        listening: boolean;
+                        /** @description Why the last subscription to print events failed, as Connect said. Empty when none has. */
+                        last_error: string;
+                        /** @description When it failed, RFC 3339 in UTC. Empty when none has. */
+                        last_error_at: string;
+                        /** @description How many print events have arrived. */
+                        events: number;
+                        /** @description When the last one arrived, RFC 3339 in UTC. Empty when none has. */
+                        last_event_at: string;
+                        /** @description What became of the last notification, or null when none has been sent or given up on. */
+                        last_message: {
+                            /** @description The title of the message. */
+                            title: string;
+                            /** @description When it was sent or given up on, RFC 3339 in UTC. */
+                            at: string;
+                            /** @description Whether ntfy took it. */
+                            ok: boolean;
+                            /** @description Why ntfy did not take it. Empty when it did. It never holds the access token. */
+                            reason: string;
+                        } | null;
+                        /** @description What the extension decided about the last print event it follows, or null when none has come. */
+                        last_event: {
+                            /** @description The type of the event, as Prusa Connect names it. */
+                            event: string;
+                            /** @description The type of message it called for, such as finished, when that was worked out. */
+                            kind: string;
+                            /** @description The printer's name, or empty when it was not known. */
+                            printer: string;
+                            /**
+                             * @description What the extension decided: queued (a message is being sent), no_topic, muted (the printer is muted), switched_off (that type of message is off), empty (the templates came out empty), duplicate (already told about), queue_full, or unreadable.
+                             * @enum {string}
+                             */
+                            decision: "queued" | "no_topic" | "muted" | "switched_off" | "empty" | "duplicate" | "queue_full" | "unreadable";
+                            /** @description When it was decided, RFC 3339 in UTC. */
+                            at: string;
+                        } | null;
+                    };
+                };
+            };
+        };
+    };
     "send-test": {
         parameters: {
             query?: never;

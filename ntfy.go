@@ -83,6 +83,9 @@ func (n *ntfy) Send(ctx context.Context, t Target, m Message) error {
 	return err
 }
 
+// asSendError is the sender's own error inside err, if it is one.
+func asSendError(err error) (*sendError, bool) { return errors.AsType[*sendError](err) }
+
 // pictureRefused says whether a status means the server will not take this
 // attachment, as opposed to the message: attachments switched off, too large,
 // or no room left for them. Signing in and the address are not in it, because
@@ -194,7 +197,7 @@ func answerOf(status int, body []byte, t Target) error {
 	case status == http.StatusTooManyRequests || status >= 500:
 		return &sendError{Temporary: true, Status: status, Reason: fmt.Sprintf("ntfy is not taking messages now (HTTP %d)%s", status, detailOf(body, t))}
 	case status >= 300 && status < 400:
-		return &sendError{Status: status, Reason: fmt.Sprintf("ntfy redirected the request (HTTP %d), which is not followed: write the address the server answers on, such as https://ntfy.sh", status)}
+		return &sendError{Status: status, Reason: fmt.Sprintf("ntfy redirected the request (HTTP %d), which is not followed: write the address the server answers on, usually with https://", status)}
 	case status == http.StatusUnauthorized:
 		return &sendError{Status: status, Reason: "ntfy does not accept the access token (HTTP 401): check that it is a current token of an account that may write to the topic" + detailOf(body, t)}
 	case status == http.StatusForbidden && !t.signedIn():
