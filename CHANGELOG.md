@@ -1,4 +1,7 @@
 # Changelog
+## 0.1.2
+
+Fixing release issues
 
 ## 0.1.1
 
