@@ -36,10 +36,6 @@ jobs:
             echo "::error::go.mod says the owner is '$owner', but this repository belongs to '$want'. Run: sh scripts/set-owner.sh $want"
             exit 1
           fi
-          if [ "$owner" != "$want" ]; then
-            echo "::error::go.mod says the owner is '$owner', but this repository belongs to '$want'. Run: sh scripts/set-owner.sh $want"
-            exit 1
-          fi
           echo "module $have belongs to $want"
       # The marketplace reads the version from module.yaml of the commit the tag
       # points at, and a tag made before the version bump was pushed points at the
