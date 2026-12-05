@@ -5,10 +5,12 @@ import {
   decisionLine,
   eventLine,
   eventsLine,
+  healthOf,
   lacksGrant,
   messageLine,
   needsGrantHint,
   readableTime,
+  tiles,
   type Status,
 } from './status';
 
@@ -212,31 +214,189 @@ describe('what was decided about the last print event', () => {
   });
 });
 
-describe('every text the status can show', () => {
-  it('is a key this file lists, so the locale can be held to it', () => {
-    const lines = [
-      eventsLine(status({ listening: true })),
-      eventsLine(status({ last_error: 'x' })),
-      eventsLine(status()),
-      eventLine(status(), time),
-      eventLine(status({ events: 1, last_event_at: 'x' }), time),
-      messageLine(status(), time),
-      messageLine(
-        status({ last_message: { title: 't', at: 'a', ok: true, reason: '' } }),
-        time,
-      ),
-      messageLine(
-        status({
-          last_message: { title: 't', at: 'a', ok: false, reason: 'r' },
-        }),
-        time,
-      ),
-    ];
-    for (const line of lines) expect(STATUS_KEYS, line.key).toContain(line.key);
-    // The decisions have their own test: these are the lines of the other three.
-    expect(new Set(lines.map((l) => l.key)).size).toBe(
-      STATUS_KEYS.filter((k) => !k.startsWith('ntfy.status.decision.')).length,
+const label = (kind: string): string => `<${kind}>`;
+const DECISIONS = [
+  'queued',
+  'no_topic',
+  'muted',
+  'switched_off',
+  'empty',
+  'duplicate',
+  'queue_full',
+  'unreadable',
+] as const;
+const decidedStatus = (
+  decision: (typeof DECISIONS)[number],
+  over: Partial<Status> = {},
+): Status =>
+  status({
+    last_event: {
+      event: 'device.job.started',
+      kind: 'started',
+      printer: 'Core One',
+      decision,
+      at: '2026-11-29T12:00:00Z',
+    },
+    ...over,
+  });
+const message = (ok: boolean): Status['last_message'] => ({
+  title: 't',
+  at: '2026-11-29T12:00:00Z',
+  ok,
+  reason: ok ? '' : 'r',
+});
+
+describe('how the extension is doing as a whole', () => {
+  it('is working only when a subscription is open and nothing is wrong', () => {
+    expect(healthOf(status({ listening: true }))).toEqual({
+      tone: 'ok',
+      key: 'ntfy.status.pill.ok',
+    });
+  });
+
+  it('is not working while Connect refuses the events, whatever else is true', () => {
+    expect(healthOf(status({ last_error: REFUSAL })).key).toBe(
+      'ntfy.status.pill.bad',
     );
+    // Even with no topic yet: the refusal is what stops everything next.
+    expect(
+      healthOf(status({ configured: false, last_error: REFUSAL })).tone,
+    ).toBe('bad');
+  });
+
+  it('says it is not set up before anything else that is only a wait', () => {
+    expect(healthOf(status({ configured: false, listening: true })).key).toBe(
+      'ntfy.status.pill.unset',
+    );
+  });
+
+  it('is not working when the last notification failed', () => {
+    expect(
+      healthOf(status({ listening: true, last_message: message(false) })),
+    ).toEqual({ tone: 'bad', key: 'ntfy.status.pill.failed' });
+    expect(
+      healthOf(status({ listening: true, last_message: message(true) })).tone,
+    ).toBe('ok');
+  });
+
+  it('is only connecting before a subscription is open', () => {
+    expect(healthOf(status())).toEqual({
+      tone: 'wait',
+      key: 'ntfy.status.pill.starting',
+    });
+  });
+});
+
+describe('the three tiles', () => {
+  it('are always the same three, in the same order', () => {
+    expect(tiles(status(), time, label).map((t) => t.labelKey)).toEqual([
+      'ntfy.status.tile.events',
+      'ntfy.status.tile.decision',
+      'ntfy.status.tile.message',
+    ]);
+  });
+
+  it('say nothing has happened before anything has', () => {
+    const [events, decision, last] = tiles(status(), time, label);
+    expect(events?.valueKey).toBe('ntfy.status.value.connecting');
+    expect(decision).toMatchObject({
+      tone: 'wait',
+      valueKey: 'ntfy.status.value.none',
+      detail: null,
+    });
+    expect(last).toMatchObject({
+      tone: 'wait',
+      valueKey: 'ntfy.status.value.none',
+      detail: null,
+    });
+  });
+
+  it('say events are arriving, with the count behind it', () => {
+    const [events] = tiles(
+      status({
+        listening: true,
+        events: 3,
+        last_event_at: '2026-11-29T12:00:00Z',
+      }),
+      time,
+      label,
+    );
+    expect(events).toMatchObject({
+      tone: 'ok',
+      valueKey: 'ntfy.status.value.receiving',
+    });
+    expect(events?.detail?.params.count).toBe('3');
+  });
+
+  it('put the host’s error behind a refused subscription', () => {
+    const [events] = tiles(status({ last_error: REFUSAL }), time, label);
+    expect(events).toMatchObject({
+      tone: 'bad',
+      valueKey: 'ntfy.status.value.not_receiving',
+    });
+    expect(events?.detail?.params.reason).toBe(REFUSAL);
+  });
+
+  it('say a notification went, or did not and why', () => {
+    const sent = tiles(status({ last_message: message(true) }), time, label)[2];
+    expect(sent).toMatchObject({
+      tone: 'ok',
+      valueKey: 'ntfy.status.value.sent',
+    });
+
+    const failed = tiles(
+      status({ last_message: message(false) }),
+      time,
+      label,
+    )[2];
+    expect(failed).toMatchObject({
+      tone: 'bad',
+      valueKey: 'ntfy.status.value.not_sent',
+    });
+    expect(failed?.detail?.params.reason).toBe('r');
+  });
+
+  it('give every decision a short word of its own', () => {
+    for (const code of DECISIONS) {
+      const tile = tiles(decidedStatus(code), time, label)[1];
+      expect(tile?.valueKey).toBe(`ntfy.status.value.decision.${code}`);
+      expect(STATUS_KEYS).toContain(tile?.valueKey);
+    }
+  });
+});
+
+describe('every text the status can show', () => {
+  it('is exactly the keys this file lists: none is missing and none is dead', () => {
+    const produced = new Set<string>();
+    const note = (line: { key: string } | null): void => {
+      if (line) produced.add(line.key);
+    };
+
+    const states: Status[] = [
+      status(),
+      status({ configured: false }),
+      status({ listening: true, events: 1, last_event_at: 'x' }),
+      status({ last_error: REFUSAL }),
+      status({ listening: true, last_message: message(true) }),
+      status({ listening: true, last_message: message(false) }),
+      ...DECISIONS.map((d) => decidedStatus(d)),
+    ];
+
+    for (const s of states) {
+      note(eventsLine(s));
+      note(eventLine(s, time));
+      note(decisionLine(s, time, label));
+      note(messageLine(s, time));
+      note(healthOf(s));
+
+      for (const tile of tiles(s, time, label)) {
+        produced.add(tile.labelKey);
+        produced.add(tile.valueKey);
+        note(tile.detail);
+      }
+    }
+
+    expect([...produced].sort()).toEqual([...STATUS_KEYS].sort());
   });
 });
 

@@ -1,6 +1,8 @@
 # Changelog
-## 0.1.2
+## 0.1.3
+New UI and icon
 
+## 0.1.2
 Fixing release issues
 
 ## 0.1.1
@@ -11,6 +13,8 @@ First version offered to the marketplace (0.1.0 was rejected in review and never
 - The egress declaration says everything a message can carry: the topic, priority and tags, and the title and text made from the printer name, file name, outcome, progress, time printed, filament used, start and end times, and a printer dialog's title and text, optionally with a picture. The Prusa Connect entry says what a picture request carries. A test holds both to what the extension can send.
 - No file that connects out names a host. A test holds that.
 - The page says what the extension decided about the last print event and why (a notification was made; the printer is muted; that message type is switched off; no topic is set; the same event twice), and every such decision is in the server log.
+- A redesigned settings page: a health badge and three status tiles at the top (print events, the last print event, the last notification) that turn red when something is wrong, sections with icons, message types with the emoji ntfy will show and a live preview beside the text fields, printers as cards, and a save bar that stays in view. It works on a phone and in the dark theme.
+- The page has its own sidebar icon (a printer) instead of the default puzzle piece.
 - An end-to-end test runs the extension as a process, with the test playing Prusa Connect over the real wire protocol, and checks a print that starts and finishes is told about on ntfy.
 
 ## 0.1.0 (not published)

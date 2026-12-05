@@ -175,3 +175,28 @@ func TestTheEgressForConnectSaysWhatThePictureRequestsCarry(t *testing.T) {
 
 	t.Error("no egress for connect_url")
 }
+
+// A page with no icon gets a puzzle piece in the sidebar, which says nothing of
+// what the extension is. The manifest only accepts icons from a fixed list, and
+// parsing it holds this one to that list.
+func TestThePageHasAnIconOfItsOwn(t *testing.T) {
+	document, err := os.ReadFile("module.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	declared, err := manifest.Parse("module.yaml", document, yaml.Unmarshal)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if declared.UI == nil || len(declared.UI.Contributes.Pages) == 0 {
+		t.Fatal("the manifest declares no page")
+	}
+
+	for _, page := range declared.UI.Contributes.Pages {
+		if page.Icon == "" || page.Icon == "puzzle" {
+			t.Errorf("the page %q has the icon %q, which is the default puzzle piece", page.Path, page.Icon)
+		}
+	}
+}

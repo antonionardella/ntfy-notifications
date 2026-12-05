@@ -2,13 +2,15 @@
   import {
     Alert,
     AlertDescription,
+    Badge,
     Button,
     Card,
-    CardContent,
+    CopyField,
     Input,
     Label,
     PageHeader,
     Switch,
+    type BadgeVariant,
   } from '@prusa/connect-ui/primitives';
   import { bind } from 'ntfy-notifications-client';
 
@@ -16,15 +18,14 @@
   import { isRefused } from './refused';
   import {
     STATUS_EVERY,
-    decisionLine,
-    eventLine,
-    eventsLine,
-    messageLine,
+    healthOf,
     needsGrantHint,
     readableTime,
-    type Line,
+    tiles,
     type Status,
+    type Tone,
   } from './status';
+  import Section from './section.svelte';
   import Choice from './choice.svelte';
   import {
     KINDS,
@@ -152,25 +153,27 @@
     once: true,
   });
 
-  const statusLines = $derived<Line[]>(
+  // The three facts at the top, and the word for how it is all going.
+  const tileList = $derived(
     status === undefined
       ? []
-      : [
-          eventsLine(status),
-          eventLine(status, readableTime),
-          decisionLine(status, readableTime, (kind) => t(`ntfy.kind.${kind}`)),
-          messageLine(status, readableTime),
-        ].filter((line): line is Line => line !== null),
+      : tiles(status, readableTime, (kind) => t(`ntfy.kind.${kind}`)),
   );
-  const TONE_CLASS: Record<Line['tone'], string> = {
-    ok: '',
+  const health = $derived(status === undefined ? undefined : healthOf(status));
+  const HEALTH_BADGE: Record<Tone, BadgeVariant> = {
+    ok: 'success',
+    bad: 'destructive',
+    wait: 'secondary',
+  };
+  const DOT: Record<Tone, string> = {
+    ok: 'bg-success',
+    bad: 'bg-destructive',
+    wait: 'bg-muted-foreground/40',
+  };
+  const DETAIL: Record<Tone, string> = {
+    ok: 'text-muted-foreground',
     bad: 'text-destructive-text',
     wait: 'text-muted-foreground',
-  };
-  const TONE_MARK: Record<Line['tone'], string> = {
-    ok: '✓',
-    bad: '✕',
-    wait: '…',
   };
 
   const found = $derived(form ? problems(form, form.saved) : {});
@@ -406,8 +409,38 @@
   </p>
 {/snippet}
 
-<div class="flex flex-col gap-4">
-  <PageHeader title={t('ntfy.page.title')} />
+{#snippet hint(text: string)}
+  <p class="text-xs leading-5 text-muted-foreground">{text}</p>
+{/snippet}
+
+{#snippet problem(text: string | undefined)}
+  {#if text}
+    <p class="text-xs font-medium text-destructive-text">{text}</p>
+  {/if}
+{/snippet}
+
+<div class="flex flex-col gap-5">
+  <div class="flex flex-col gap-2">
+    <PageHeader title={t('ntfy.page.title')}>
+      {#snippet actions()}
+        {#if health}
+          <Badge variant={HEALTH_BADGE[health.tone]} size="lg">
+            <span
+              class={[
+                'size-2 rounded-full bg-current',
+                health.tone === 'wait' && 'animate-pulse',
+              ]}
+              aria-hidden="true"
+            ></span>
+            {t(health.key)}
+          </Badge>
+        {/if}
+      {/snippet}
+    </PageHeader>
+    <p class="max-w-2xl text-sm text-muted-foreground">
+      {t('ntfy.page.tagline')}
+    </p>
+  </div>
 
   {#if loading}
     <p class="text-sm text-muted-foreground">{t('ntfy.loading')}</p>
@@ -420,98 +453,126 @@
   {/if}
 
   {#if status !== undefined || statusProblem !== ''}
-    <Card>
-      <CardContent class="flex flex-col gap-2">
-        <div class="flex flex-col gap-1">
-          <h2 class="text-base font-medium">{t('ntfy.status.title')}</h2>
-          <p class="text-sm text-muted-foreground">
-            {t('ntfy.status.description')}
-          </p>
-        </div>
-        {#if statusProblem}
-          <p class="text-sm text-destructive-text">
-            {t('ntfy.status.unavailable', { reason: statusProblem })}
-          </p>
-        {/if}
-        {#each statusLines as line (line.key)}
-          <p class={['text-sm', TONE_CLASS[line.tone]]}>
-            <span aria-hidden="true">{TONE_MARK[line.tone]}</span>
-            {t(line.key, line.params)}
-          </p>
+    <Card
+      class="overflow-hidden p-0"
+      tone={health?.tone === 'bad' ? 'critical' : 'default'}
+    >
+      {#if statusProblem}
+        <p
+          class="border-b border-border px-5 py-3 text-sm text-destructive-text"
+        >
+          {t('ntfy.status.unavailable', { reason: statusProblem })}
+        </p>
+      {/if}
+      <div
+        class="grid divide-y divide-border md:grid-cols-3 md:divide-x md:divide-y-0"
+        aria-label={t('ntfy.status.title')}
+      >
+        {#each tileList as tile (tile.labelKey)}
+          <div class="flex min-w-0 flex-col gap-2 p-5">
+            <span
+              class="text-xs font-medium tracking-wide text-muted-foreground uppercase"
+            >
+              {t(tile.labelKey)}
+            </span>
+            <div class="flex items-center gap-2.5">
+              <span
+                class={[
+                  'size-2.5 shrink-0 rounded-full',
+                  DOT[tile.tone],
+                  tile.tone === 'wait' && 'animate-pulse',
+                ]}
+                aria-hidden="true"
+              ></span>
+              <span class="text-lg leading-6 font-semibold">
+                {t(tile.valueKey)}
+              </span>
+            </div>
+            {#if tile.detail}
+              <p
+                class={[
+                  'text-sm leading-5 break-words',
+                  DETAIL[tile.detail.tone],
+                ]}
+              >
+                {t(tile.detail.key, tile.detail.params)}
+              </p>
+            {/if}
+          </div>
         {/each}
-        {#if status && needsGrantHint(status)}
-          <p class="text-sm">{t('ntfy.status.grant.hint')}</p>
-          <code class="rounded bg-muted px-2 py-1 text-xs break-all">
-            {t('ntfy.status.grant.command')}
-          </code>
-        {/if}
-      </CardContent>
+      </div>
+      {#if status && needsGrantHint(status)}
+        <div
+          class="flex flex-col gap-3 border-t border-warning bg-warning-surface px-5 py-4 text-sm text-warning-text"
+        >
+          <p>{t('ntfy.status.grant.hint')}</p>
+          <CopyField
+            label={t('ntfy.status.grant.copy')}
+            value={t('ntfy.status.grant.command')}
+          />
+        </div>
+      {/if}
     </Card>
   {/if}
 
   {#if form && resource}
-    {#if !configured && !unsavedAccount}
-      <p class="text-sm text-muted-foreground">
-        {t('ntfy.status.not_set_up')}
-      </p>
-    {/if}
+    <Section
+      icon="server"
+      title={t('ntfy.account.title')}
+      description={t('ntfy.account.description')}
+    >
+      {#if !configured && !unsavedAccount}
+        <p
+          class="rounded-lg border border-warning bg-warning-surface px-3 py-2 text-sm text-warning-text"
+        >
+          {t('ntfy.status.not_set_up')}
+        </p>
+      {/if}
 
-    <Card>
-      <CardContent class="flex flex-col gap-4">
+      <div class="grid gap-5 md:grid-cols-2">
+        <div class="flex flex-col gap-1.5">
+          <Label for="ntfy-server">{t('ntfy.account.server')}</Label>
+          <Input
+            id="ntfy-server"
+            autocomplete="off"
+            spellcheck={false}
+            value={form.server}
+            placeholder={t('ntfy.account.server.placeholder')}
+            oninput={(event: Event) => edit('server', typed(event))}
+            aria-invalid={found.server !== undefined}
+          />
+          {@render hint(t('ntfy.account.server.hint'))}
+          {@render problem(found.server)}
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <Label for="ntfy-topic">{t('ntfy.account.topic')}</Label>
+          <Input
+            id="ntfy-topic"
+            autocomplete="off"
+            spellcheck={false}
+            value={form.topic}
+            placeholder={t('ntfy.account.topic.placeholder')}
+            oninput={(event: Event) => edit('topic', typed(event))}
+            aria-invalid={found.topic !== undefined}
+          />
+          {@render hint(t('ntfy.account.topic.hint'))}
+          {@render problem(found.topic)}
+        </div>
+      </div>
+
+      <div
+        class="rounded-lg flex flex-col gap-3 border border-dashed border-border p-4"
+      >
         <div class="flex flex-col gap-1">
-          <h2 class="text-base font-medium">{t('ntfy.account.title')}</h2>
-          <p class="text-sm text-muted-foreground">
-            {t('ntfy.account.description')}
-          </p>
-        </div>
-
-        <div class="grid gap-3 md:grid-cols-2">
-          <div class="flex flex-col gap-1">
-            <Label for="ntfy-server">{t('ntfy.account.server')}</Label>
-            <Input
-              id="ntfy-server"
-              autocomplete="off"
-              spellcheck={false}
-              value={form.server}
-              placeholder={t('ntfy.account.server.placeholder')}
-              oninput={(event: Event) => edit('server', typed(event))}
-              aria-invalid={found.server !== undefined}
-            />
-            <p class="text-xs text-muted-foreground">
-              {t('ntfy.account.server.hint')}
-            </p>
-            {#if found.server}
-              <p class="text-xs text-destructive-text">{found.server}</p>
-            {/if}
+          <div class="flex items-center gap-2">
+            <h3 class="text-sm font-semibold">{t('ntfy.login.title')}</h3>
+            <Badge variant="secondary" size="sm">
+              {t('ntfy.account.optional')}
+            </Badge>
           </div>
-          <div class="flex flex-col gap-1">
-            <Label for="ntfy-topic">{t('ntfy.account.topic')}</Label>
-            <Input
-              id="ntfy-topic"
-              autocomplete="off"
-              spellcheck={false}
-              value={form.topic}
-              placeholder={t('ntfy.account.topic.placeholder')}
-              oninput={(event: Event) => edit('topic', typed(event))}
-              aria-invalid={found.topic !== undefined}
-            />
-            <p class="text-xs text-muted-foreground">
-              {t('ntfy.account.topic.hint')}
-            </p>
-            {#if found.topic}
-              <p class="text-xs text-destructive-text">{found.topic}</p>
-            {/if}
-          </div>
+          {@render hint(t('ntfy.login.description'))}
         </div>
-
-        <div class="flex flex-col gap-1">
-          <h3 class="text-sm font-medium">{t('ntfy.login.title')}</h3>
-          <p class="text-xs text-muted-foreground">
-            {t('ntfy.login.description')}
-          </p>
-        </div>
-
-        <div class="flex flex-col gap-1 md:max-w-md">
+        <div class="flex max-w-md flex-col gap-1.5">
           <Label for="ntfy-token">{t('ntfy.login.token')}</Label>
           <Input
             id="ntfy-token"
@@ -528,15 +589,14 @@
           {#if form.saved.hasToken && form.token === ''}
             {@render stored('token', form.clear.token)}
           {/if}
-          {#if found.token}
-            <p class="text-xs text-destructive-text">{found.token}</p>
-          {/if}
+          {@render problem(found.token)}
         </div>
+      </div>
 
+      <div class="flex flex-col gap-3 border-t border-border pt-4">
         <div class="flex flex-wrap items-center gap-3">
           <Button
             variant="secondary"
-            size="sm"
             pending={test === 'busy'}
             disabled={!configured ||
               unsavedAccount ||
@@ -546,58 +606,51 @@
           >
             {t('ntfy.test.send')}
           </Button>
-          <span
-            class={[
-              'text-xs',
-              test === 'bad'
-                ? 'text-destructive-text'
-                : 'text-muted-foreground',
-            ]}
-          >
-            {#if !configured}
-              {t('ntfy.test.save_first')}
-            {:else if unsavedAccount}
-              {t('ntfy.test.unsaved')}
-            {:else if test === 'ok'}
-              {t('ntfy.test.ok')}
-            {:else if test === 'bad'}
-              {testReason}
-            {:else}
-              {t('ntfy.test.hint')}
-            {/if}
-          </span>
-        </div>
-      </CardContent>
-    </Card>
-
-    <Card>
-      <CardContent class="flex flex-col gap-2">
-        <div class="flex flex-col gap-1">
-          <h2 class="text-base font-medium">{t('ntfy.messages.title')}</h2>
-          <p class="text-sm text-muted-foreground">
-            {t('ntfy.messages.description')}
-          </p>
-        </div>
-
-        <div class="flex max-w-xs flex-col gap-1 pt-1">
-          <Label for="ntfy-timezone">{t('ntfy.messages.timezone')}</Label>
-          <Input
-            id="ntfy-timezone"
-            value={form.timezone}
-            placeholder={t('ntfy.messages.timezone.placeholder')}
-            oninput={(event: Event) => edit('timezone', typed(event))}
-            aria-invalid={found.timezone !== undefined}
-          />
-          <p class="text-xs text-muted-foreground">
-            {t('ntfy.messages.timezone.hint')}
-          </p>
-          {#if found.timezone}
-            <p class="text-xs text-destructive-text">{found.timezone}</p>
+          {#if !configured}
+            {@render hint(t('ntfy.test.save_first'))}
+          {:else if unsavedAccount}
+            {@render hint(t('ntfy.test.unsaved'))}
+          {:else if test === 'ok'}
+            <Badge variant="success" size="md">✓ {t('ntfy.test.ok')}</Badge>
+          {:else if test === 'bad'}
+            <Badge variant="destructive" size="md">
+              ✕ {t('ntfy.status.value.not_sent')}
+            </Badge>
+          {:else}
+            {@render hint(t('ntfy.test.hint'))}
           {/if}
         </div>
+        {#if test === 'bad' && configured && !unsavedAccount}
+          <p
+            class="rounded-lg border border-destructive bg-destructive-surface px-3 py-2 text-sm break-words text-destructive-text"
+          >
+            {testReason}
+          </p>
+        {/if}
+      </div>
+    </Section>
 
+    <Section
+      icon="message"
+      title={t('ntfy.messages.title')}
+      description={t('ntfy.messages.description')}
+    >
+      <div class="flex max-w-xs flex-col gap-1.5">
+        <Label for="ntfy-timezone">{t('ntfy.messages.timezone')}</Label>
+        <Input
+          id="ntfy-timezone"
+          value={form.timezone}
+          placeholder={t('ntfy.messages.timezone.placeholder')}
+          oninput={(event: Event) => edit('timezone', typed(event))}
+          aria-invalid={found.timezone !== undefined}
+        />
+        {@render hint(t('ntfy.messages.timezone.hint'))}
+        {@render problem(found.timezone)}
+      </div>
+
+      <div class="rounded-lg overflow-hidden border border-border">
         <div
-          class="hidden gap-3 text-xs text-muted-foreground md:grid md:grid-cols-12"
+          class="hidden gap-3 bg-muted/60 px-4 py-2 text-xs font-medium text-muted-foreground md:grid md:grid-cols-12"
         >
           <span class="md:col-span-6">{t('ntfy.messages.tell_me')}</span>
           <span class="md:col-span-2">{t('ntfy.priority')}</span>
@@ -606,7 +659,7 @@
 
         {#each ['prints', 'problems'] as group (group)}
           <h3
-            class="pt-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+            class="border-t border-border bg-muted/30 px-4 py-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase first:border-t-0 md:border-t"
           >
             {t(`ntfy.group.${group}`)}
           </h3>
@@ -624,147 +677,147 @@
             />
           {/each}
         {/each}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
 
-    <Card>
-      <CardContent class="flex flex-col gap-3">
-        <div class="flex flex-col gap-1">
-          <h2 class="text-base font-medium">{t('ntfy.printers.title')}</h2>
-          <p class="text-sm text-muted-foreground">
-            {t('ntfy.printers.description')}
-          </p>
-        </div>
+    <Section
+      icon="printer"
+      title={t('ntfy.printers.title')}
+      description={t('ntfy.printers.description')}
+    >
+      {#if printers.length === 0 && gone.length === 0}
+        <p class="text-sm text-muted-foreground">
+          {t('ntfy.printers.none')}
+        </p>
+      {/if}
 
-        {#if printers.length === 0 && gone.length === 0}
-          <p class="text-sm text-muted-foreground">
-            {t('ntfy.printers.none')}
-          </p>
-        {/if}
-
+      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {#each printers as printer (printer.serial)}
+          {@const muted = form.muted.includes(printer.serial)}
           <div
-            class="grid gap-2 border-t py-2 first:border-t-0 md:grid-cols-12 md:items-center"
+            class={[
+              'rounded-lg flex flex-col gap-3 border border-border p-4 transition-colors',
+              muted && 'bg-muted/50',
+            ]}
           >
-            <div class="flex items-center gap-3 md:col-span-7">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex min-w-0 flex-col gap-0.5">
+                <div class="flex items-center gap-2">
+                  <span
+                    class={[
+                      'truncate text-sm font-semibold',
+                      muted && 'text-muted-foreground',
+                    ]}>{printer.name}</span
+                  >
+                  {#if muted}
+                    <Badge variant="secondary" size="sm">
+                      {t('ntfy.printers.muted')}
+                    </Badge>
+                  {/if}
+                </div>
+                <span class="font-mono text-xs text-muted-foreground"
+                  >{printer.serial}</span
+                >
+              </div>
               <Switch
-                checked={!form.muted.includes(printer.serial)}
+                checked={!muted}
                 aria-label={t('ntfy.printers.messages_about', {
                   name: printer.name,
                 })}
                 onCheckedChange={(on: boolean) => setMuted(printer.serial, on)}
               />
-              <div class="flex min-w-0 flex-col">
-                <span class="text-sm font-medium">{printer.name}</span>
-                <span class="text-xs text-muted-foreground"
-                  >{printer.serial}</span
-                >
-              </div>
             </div>
-            <div class="md:col-span-5">
-              <Choice
-                value={form.cameras[printer.serial] ?? ''}
-                options={cameraOptions(printer.id)}
-                label={t('ntfy.printers.camera_for', {
-                  name: printer.name,
-                })}
-                onchange={(name: string) => setCamera(printer.serial, name)}
-              />
-            </div>
+            <Choice
+              value={form.cameras[printer.serial] ?? ''}
+              options={cameraOptions(printer.id)}
+              label={t('ntfy.printers.camera_for', { name: printer.name })}
+              onchange={(name: string) => setCamera(printer.serial, name)}
+            />
           </div>
         {/each}
 
         {#each gone as serial (serial)}
-          <div class="flex items-center gap-3 border-t py-2">
-            <Switch
-              checked={false}
-              aria-label={t('ntfy.printers.messages_about', {
-                name: serial,
-              })}
-              onCheckedChange={(on: boolean) => setMuted(serial, on)}
-            />
-            <div class="flex flex-col">
-              <span class="text-sm font-medium">
-                {serial}
-                <span class="text-xs text-muted-foreground"
-                  >· {t('ntfy.printers.gone')}</span
-                >
-              </span>
+          <div
+            class="rounded-lg flex items-start justify-between gap-3 border border-dashed border-border bg-muted/40 p-4"
+          >
+            <div class="flex min-w-0 flex-col gap-0.5">
+              <span class="font-mono text-sm font-medium">{serial}</span>
               <span class="text-xs text-muted-foreground"
-                >{t('ntfy.printers.gone_note')}</span
+                >{t('ntfy.printers.gone')} · {t(
+                  'ntfy.printers.gone_note',
+                )}</span
               >
             </div>
+            <Switch
+              checked={false}
+              aria-label={t('ntfy.printers.messages_about', { name: serial })}
+              onCheckedChange={(on: boolean) => setMuted(serial, on)}
+            />
           </div>
         {/each}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
 
-    <Card>
-      <CardContent class="flex flex-col gap-3">
-        <div class="flex flex-col gap-1">
-          <h2 class="text-base font-medium">{t('ntfy.connect.title')}</h2>
-          <p class="text-sm text-muted-foreground">
-            {t('ntfy.connect.description')}
-          </p>
+    <Section
+      icon="camera"
+      title={t('ntfy.connect.title')}
+      description={t('ntfy.connect.description')}
+    >
+      <div class="grid gap-5 md:grid-cols-2">
+        <div class="flex flex-col gap-1.5">
+          <Label for="ntfy-connect-url">{t('ntfy.connect.url')}</Label>
+          <Input
+            id="ntfy-connect-url"
+            value={form.connectUrl}
+            placeholder={t('ntfy.connect.url.placeholder')}
+            oninput={(event: Event) => edit('connectUrl', typed(event))}
+            aria-invalid={found.connectUrl !== undefined}
+          />
+          {@render problem(found.connectUrl)}
         </div>
-        <div class="grid gap-3 md:grid-cols-2">
-          <div class="flex flex-col gap-1">
-            <Label for="ntfy-connect-url">{t('ntfy.connect.url')}</Label>
-            <Input
-              id="ntfy-connect-url"
-              value={form.connectUrl}
-              placeholder={t('ntfy.connect.url.placeholder')}
-              oninput={(event: Event) => edit('connectUrl', typed(event))}
-              aria-invalid={found.connectUrl !== undefined}
-            />
-            {#if found.connectUrl}
-              <p class="text-xs text-destructive-text">{found.connectUrl}</p>
-            {/if}
-          </div>
-          <div class="flex flex-col gap-1">
-            <Label for="ntfy-connect-token">{t('ntfy.connect.token')}</Label>
-            <Input
-              id="ntfy-connect-token"
-              type="password"
-              autocomplete="off"
-              spellcheck={false}
-              value={form.connectToken}
-              placeholder={form.saved.hasConnectToken &&
-              !form.clear.connectToken
-                ? '••••••••••••'
-                : ''}
-              oninput={(event: Event) => edit('connectToken', typed(event))}
-              aria-invalid={found.connectToken !== undefined}
-            />
-            {#if form.saved.hasConnectToken && form.connectToken === ''}
-              {@render stored('connectToken', form.clear.connectToken)}
-            {/if}
-            {#if found.connectToken}
-              <p class="text-xs text-destructive-text">
-                {found.connectToken}
-              </p>
-            {/if}
-          </div>
+        <div class="flex flex-col gap-1.5">
+          <Label for="ntfy-connect-token">{t('ntfy.connect.token')}</Label>
+          <Input
+            id="ntfy-connect-token"
+            type="password"
+            autocomplete="off"
+            spellcheck={false}
+            value={form.connectToken}
+            placeholder={form.saved.hasConnectToken && !form.clear.connectToken
+              ? '••••••••••••'
+              : ''}
+            oninput={(event: Event) => edit('connectToken', typed(event))}
+            aria-invalid={found.connectToken !== undefined}
+          />
+          {#if form.saved.hasConnectToken && form.connectToken === ''}
+            {@render stored('connectToken', form.clear.connectToken)}
+          {/if}
+          {@render problem(found.connectToken)}
         </div>
-        {#if found.connect}
-          <p class="text-xs text-destructive-text">{found.connect}</p>
-        {/if}
-        <p class="text-xs text-muted-foreground">{t('ntfy.connect.how')}</p>
-      </CardContent>
-    </Card>
+      </div>
+      {@render problem(found.connect)}
+      <p
+        class="rounded-lg bg-muted/60 px-3 py-2 text-xs leading-5 text-muted-foreground"
+      >
+        {t('ntfy.connect.how')}
+      </p>
+    </Section>
 
     <div
-      class="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t bg-background py-3"
+      class="rounded-xl sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 border border-border bg-card/95 px-4 py-3 shadow-lg backdrop-blur"
     >
-      <span class="text-xs text-muted-foreground">
+      <span class="flex items-center gap-2 text-sm text-muted-foreground">
+        {#if changed}
+          <span class="size-2 rounded-full bg-warning" aria-hidden="true"
+          ></span>
+        {/if}
         {changed ? t('ntfy.save.unsaved') : t('ntfy.save.restart')}
       </span>
-      <div class="flex items-center gap-3">
-        <Button variant="ghost" size="sm" disabled={!changed} onclick={discard}>
+      <div class="flex items-center gap-2">
+        <Button variant="ghost" disabled={!changed} onclick={discard}>
           {t('ntfy.save.discard')}
         </Button>
         <Button
-          size="sm"
           pending={saving}
           disabled={saving || !changed || !valid || readOnly}
           onclick={() => void save()}

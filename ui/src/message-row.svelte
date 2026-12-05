@@ -11,6 +11,7 @@
   } from '@prusa/connect-ui/primitives';
 
   import Choice from './choice.svelte';
+  import Glyph from './glyph.svelte';
   import { heldHost } from './host';
   import {
     DEFAULT_RULES,
@@ -96,6 +97,10 @@
 
   const view = $derived(preview(kind, rule));
   const shownTags = $derived(previewTags(rule.tags));
+  // The first emoji the tags show, or a dot when they show none.
+  const badge = $derived(
+    shownTags.emoji === '' ? '•' : (shownTags.emoji.split(' ')[0] ?? '•'),
+  );
   const changed = $derived(
     rule.title !== DEFAULT_RULES[kind].title ||
       rule.body !== DEFAULT_RULES[kind].body,
@@ -145,11 +150,12 @@
 </script>
 
 <div
-  class="grid gap-3 border-t py-3 first:border-t-0 md:grid-cols-12 md:items-start"
+  class="grid gap-3 border-t border-border px-4 py-3 transition-colors hover:bg-muted/30 md:grid-cols-12 md:items-start"
   data-off={!rule.on}
 >
-  <div class="flex items-start gap-3 md:col-span-6 md:min-h-8 md:items-center">
+  <div class="flex items-start gap-3 md:col-span-6">
     <Switch
+      class="mt-1.5"
       checked={rule.on}
       aria-label={t(`ntfy.kind.${kind}.switch`)}
       onCheckedChange={(on: boolean) => {
@@ -157,26 +163,48 @@
         onchange();
       }}
     />
-    <div class="flex min-w-0 flex-col">
-      <span class="text-sm font-medium">{t(`ntfy.kind.${kind}`)}</span>
-      <div class="flex flex-wrap items-center gap-x-3">
+    <span
+      class={[
+        'rounded-lg flex size-9 shrink-0 items-center justify-center bg-muted text-lg leading-none',
+        !rule.on && 'opacity-40 grayscale',
+      ]}
+      aria-hidden="true"
+      title={shownTags.words.join(', ')}
+    >
+      {badge}
+    </span>
+    <div class="flex min-w-0 flex-col gap-1">
+      <span
+        class={[
+          'text-sm leading-9 font-medium md:leading-5',
+          !rule.on && 'text-muted-foreground',
+        ]}>{t(`ntfy.kind.${kind}`)}</span
+      >
+      <div class="-ml-2 flex flex-wrap items-center gap-x-1">
         <Button
-          variant="link"
+          variant="ghost"
           size="sm"
-          class="h-auto w-fit p-0 text-xs"
+          class="h-7 gap-1 px-2 text-xs"
+          aria-expanded={open}
           onclick={() => (open = !open)}
         >
+          <Glyph
+            name="chevron"
+            class={['size-3.5 transition-transform', open && 'rotate-90']}
+          />
           {open ? t('ntfy.text.hide') : t('ntfy.text.customize')}
           {#if titleProblem !== undefined || bodyProblem !== undefined}
-            · {t('ntfy.text.needs_fix')}
+            <span class="text-destructive-text"
+              >· {t('ntfy.text.needs_fix')}</span
+            >
           {:else if changed && !open}
-            · {t('ntfy.text.changed')}
+            <span class="text-primary">· {t('ntfy.text.changed')}</span>
           {/if}
         </Button>
         <Button
-          variant="link"
+          variant="ghost"
           size="sm"
-          class="h-auto w-fit p-0 text-xs"
+          class="h-7 px-2 text-xs"
           title={testBlocked}
           disabled={testBlocked !== undefined || testing}
           onclick={() => void runTest()}
@@ -188,7 +216,7 @@
         <p
           class={[
             'text-xs',
-            outcome.ok ? 'text-muted-foreground' : 'text-destructive-text',
+            outcome.ok ? 'text-success-text' : 'text-destructive-text',
           ]}
         >
           {outcome.text}
@@ -235,108 +263,117 @@
 
   {#if open}
     <div
-      class="flex flex-col gap-3 rounded-md border bg-muted p-3 md:col-span-12"
+      class="rounded-lg grid gap-5 border border-border bg-muted/40 p-4 md:col-span-12 lg:grid-cols-3"
     >
-      <div class="flex flex-col gap-1">
-        <Label for={id('title')}>{t('ntfy.text.title')}</Label>
-        <Input
-          id={id('title')}
-          value={rule.title}
-          onfocus={() => (lastBox = 'title')}
-          oninput={(event: Event) => {
-            rule.title = typed(event);
-            onchange();
-          }}
-          aria-invalid={titleProblem !== undefined}
-        />
-        {#if titleProblem}
-          <p class="text-xs text-destructive-text">{titleProblem}</p>
-        {/if}
-      </div>
-
-      <div class="flex flex-col gap-1">
-        <Label for={id('body')}>{t('ntfy.text.body')}</Label>
-        <Textarea
-          id={id('body')}
-          value={rule.body}
-          rows={4}
-          onfocus={() => (lastBox = 'body')}
-          oninput={(event: Event) => {
-            rule.body = typed(event);
-            onchange();
-          }}
-          aria-invalid={bodyProblem !== undefined}
-        />
-        {#if bodyProblem}
-          <p class="text-xs text-destructive-text">{bodyProblem}</p>
-        {/if}
-      </div>
-
-      <div class="flex flex-col gap-1">
-        <span class="text-sm font-medium">{t('ntfy.text.tags')}</span>
-        <div class="flex flex-wrap gap-1">
-          {#each TAGS_FOR[kind] as tag (tag)}
-            <Chip
-              class="font-mono"
-              label={t(`ntfy.tag.${tag}`)}
-              onclick={() => void insert(tag)}>{`{${tag}}`}</Chip
-            >
-          {/each}
-        </div>
-        <p class="text-xs text-muted-foreground">
-          {t('ntfy.text.line_rule')}
-        </p>
-      </div>
-
-      {#if kind !== 'lost'}
-        <div class="flex max-w-xs flex-col gap-1">
-          <Label>{t('ntfy.image')}</Label>
-          <Choice
-            value={rule.image}
-            options={images}
-            label={t('ntfy.image')}
-            onchange={(value: string) => {
-              rule.image = value as Image;
+      <div class="flex min-w-0 flex-col gap-4 lg:col-span-2">
+        <div class="flex flex-col gap-1">
+          <Label for={id('title')}>{t('ntfy.text.title')}</Label>
+          <Input
+            id={id('title')}
+            value={rule.title}
+            onfocus={() => (lastBox = 'title')}
+            oninput={(event: Event) => {
+              rule.title = typed(event);
               onchange();
             }}
+            aria-invalid={titleProblem !== undefined}
           />
+          {#if titleProblem}
+            <p class="text-xs text-destructive-text">{titleProblem}</p>
+          {/if}
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <Label for={id('body')}>{t('ntfy.text.body')}</Label>
+          <Textarea
+            id={id('body')}
+            value={rule.body}
+            rows={4}
+            onfocus={() => (lastBox = 'body')}
+            oninput={(event: Event) => {
+              rule.body = typed(event);
+              onchange();
+            }}
+            aria-invalid={bodyProblem !== undefined}
+          />
+          {#if bodyProblem}
+            <p class="text-xs text-destructive-text">{bodyProblem}</p>
+          {/if}
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <span class="text-sm font-medium">{t('ntfy.text.tags')}</span>
+          <div class="flex flex-wrap gap-1">
+            {#each TAGS_FOR[kind] as tag (tag)}
+              <Chip
+                class="font-mono"
+                label={t(`ntfy.tag.${tag}`)}
+                onclick={() => void insert(tag)}>{`{${tag}}`}</Chip
+              >
+            {/each}
+          </div>
           <p class="text-xs text-muted-foreground">
-            {t('ntfy.image.hint')}
+            {t('ntfy.text.line_rule')}
           </p>
         </div>
-      {/if}
 
-      <div class="flex flex-col gap-1">
-        <span class="text-sm font-medium">{t('ntfy.text.preview')}</span>
-        <div
-          class="rounded-xl flex max-w-sm flex-col gap-0.5 border bg-background px-3 py-2"
-        >
-          <span class="text-xs tracking-wide text-muted-foreground uppercase">
-            {t('ntfy.text.preview.app')}
-          </span>
-          <span class="text-sm font-semibold"
-            >{shownTags.emoji ? `${shownTags.emoji} ` : ''}{view.title}</span
-          >
-          <span class="text-sm whitespace-pre-line">{view.body}</span>
-          {#if shownTags.words.length > 0}
-            <span class="text-xs text-muted-foreground"
-              >{shownTags.words.join(', ')}</span
-            >
-          {/if}
-          {#if rule.image !== 'none'}
-            <div
-              class="rounded-lg mt-1 flex h-20 items-center justify-center bg-muted text-xs text-muted-foreground"
-            >
-              {t(`ntfy.image.sample.${rule.image}`)}
-            </div>
-          {/if}
-        </div>
+        {#if kind !== 'lost'}
+          <div class="flex max-w-xs flex-col gap-1">
+            <Label>{t('ntfy.image')}</Label>
+            <Choice
+              value={rule.image}
+              options={images}
+              label={t('ntfy.image')}
+              onchange={(value: string) => {
+                rule.image = value as Image;
+                onchange();
+              }}
+            />
+            <p class="text-xs text-muted-foreground">
+              {t('ntfy.image.hint')}
+            </p>
+          </div>
+        {/if}
       </div>
 
-      <div>
-        <Button variant="ghost" size="sm" disabled={!changed} onclick={restore}>
-          {t('ntfy.text.restore')}
-        </Button>
+      <div class="flex min-w-0 flex-col gap-3 self-start lg:sticky lg:top-4">
+        <div class="flex flex-col gap-1.5">
+          <span class="text-sm font-medium">{t('ntfy.text.preview')}</span>
+          <div
+            class="rounded-xl flex flex-col gap-0.5 border border-border bg-background px-3 py-2.5 shadow-sm"
+          >
+            <span class="text-xs tracking-wide text-muted-foreground uppercase">
+              {t('ntfy.text.preview.app')}
+            </span>
+            <span class="text-sm font-semibold"
+              >{shownTags.emoji ? `${shownTags.emoji} ` : ''}{view.title}</span
+            >
+            <span class="text-sm whitespace-pre-line">{view.body}</span>
+            {#if shownTags.words.length > 0}
+              <span class="text-xs text-muted-foreground"
+                >{shownTags.words.join(', ')}</span
+              >
+            {/if}
+            {#if rule.image !== 'none'}
+              <div
+                class="rounded-lg mt-1 flex h-20 items-center justify-center bg-muted text-xs text-muted-foreground"
+              >
+                {t(`ntfy.image.sample.${rule.image}`)}
+              </div>
+            {/if}
+          </div>
+        </div>
+
+        <div>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!changed}
+            onclick={restore}
+          >
+            {t('ntfy.text.restore')}
+          </Button>
+        </div>
       </div>
     </div>
   {/if}

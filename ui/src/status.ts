@@ -72,6 +72,28 @@ export const STATUS_KEYS: readonly string[] = [
   'ntfy.status.decision.duplicate',
   'ntfy.status.decision.queue_full',
   'ntfy.status.decision.unreadable',
+  'ntfy.status.pill.ok',
+  'ntfy.status.pill.bad',
+  'ntfy.status.pill.failed',
+  'ntfy.status.pill.unset',
+  'ntfy.status.pill.starting',
+  'ntfy.status.tile.events',
+  'ntfy.status.tile.decision',
+  'ntfy.status.tile.message',
+  'ntfy.status.value.receiving',
+  'ntfy.status.value.not_receiving',
+  'ntfy.status.value.connecting',
+  'ntfy.status.value.none',
+  'ntfy.status.value.sent',
+  'ntfy.status.value.not_sent',
+  'ntfy.status.value.decision.queued',
+  'ntfy.status.value.decision.no_topic',
+  'ntfy.status.value.decision.muted',
+  'ntfy.status.value.decision.switched_off',
+  'ntfy.status.value.decision.empty',
+  'ntfy.status.value.decision.duplicate',
+  'ntfy.status.value.decision.queue_full',
+  'ntfy.status.value.decision.unreadable',
 ];
 
 /**
@@ -180,6 +202,91 @@ export const readableTime = (iso: string): string => {
   const date = new Date(iso);
 
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+};
+
+/** How the extension is doing as a whole, in one word for the top of the page. */
+export interface Health {
+  tone: Tone;
+  key: string;
+}
+
+/**
+ * The state of the extension in a word. A refused subscription outranks
+ * everything, because nothing else can work until it is fixed; a topic that is
+ * not set comes next, then a notification that failed, and only a subscription
+ * that is open with nothing wrong is called working.
+ */
+export const healthOf = (s: Status): Health => {
+  if (!s.listening && s.last_error !== '')
+    return { tone: 'bad', key: 'ntfy.status.pill.bad' };
+  if (!s.configured) return { tone: 'wait', key: 'ntfy.status.pill.unset' };
+  if (s.listening && s.last_message !== null && !s.last_message.ok)
+    return { tone: 'bad', key: 'ntfy.status.pill.failed' };
+  if (s.listening) return { tone: 'ok', key: 'ntfy.status.pill.ok' };
+
+  return { tone: 'wait', key: 'ntfy.status.pill.starting' };
+};
+
+/** One of the three facts the top of the page shows: a label, a value, and what lies behind it. */
+export interface Tile {
+  labelKey: string;
+  tone: Tone;
+  valueKey: string;
+  /** The sentence that explains the value, when there is one. */
+  detail: Line | null;
+}
+
+const NONE = 'ntfy.status.value.none';
+
+/** The short word for whether print events arrive, by how it reads. */
+const EVENTS_VALUE: Readonly<Record<Tone, string>> = {
+  ok: 'ntfy.status.value.receiving',
+  bad: 'ntfy.status.value.not_receiving',
+  wait: 'ntfy.status.value.connecting',
+};
+
+/** The short word for what became of the last notification. */
+const MESSAGE_VALUE: Readonly<Record<'ok' | 'bad', string>> = {
+  ok: 'ntfy.status.value.sent',
+  bad: 'ntfy.status.value.not_sent',
+};
+
+/**
+ * The three tiles: whether print events arrive, what was decided about the last
+ * one, and what became of the last notification. Each has a short value for a
+ * glance and the full sentence behind it.
+ */
+export const tiles = (
+  s: Status,
+  time: (iso: string) => string,
+  kindLabel: (kind: string) => string,
+): Tile[] => {
+  const events = eventsLine(s);
+  const decision = decisionLine(s, time, kindLabel);
+  const message = messageLine(s, time);
+  const d = s.last_event;
+  const m = s.last_message;
+
+  return [
+    {
+      labelKey: 'ntfy.status.tile.events',
+      tone: events.tone,
+      valueKey: EVENTS_VALUE[events.tone],
+      detail: events.tone === 'bad' ? events : eventLine(s, time),
+    },
+    {
+      labelKey: 'ntfy.status.tile.decision',
+      tone: decision?.tone ?? 'wait',
+      valueKey: d === null ? NONE : `ntfy.status.value.decision.${d.decision}`,
+      detail: decision,
+    },
+    {
+      labelKey: 'ntfy.status.tile.message',
+      tone: message.tone,
+      valueKey: m === null ? NONE : MESSAGE_VALUE[m.ok ? 'ok' : 'bad'],
+      detail: m === null ? null : message,
+    },
+  ];
 };
 
 /** How often the page asks again, in milliseconds. */

@@ -9,7 +9,7 @@
 
 name: ntfy-notifications
 kind: sink
-version: 0.1.2
+version: 0.1.3
 license: MIT
 title: ntfy Notifications
 summary: Sends a ntfy notification when a print starts, finishes or fails, or a printer needs you.
@@ -231,3 +231,6 @@ ui:
     pages:
       - path: ntfy-notifications
         title: ntfy Notifications
+        # The sidebar icon. The manifest allows a fixed list, which has no bell, so
+        # the printer says what this is about; left out, the page gets a puzzle piece.
+        icon: printer
