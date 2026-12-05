@@ -32,8 +32,8 @@ jobs:
             github.com/*/*) ;;
             *) echo "::error::go.mod says module '$have', which is not github.com/<owner>/<name>"; exit 1 ;;
           esac
-          if [ "$owner" = antonionardella ]; then
-            echo "::error::go.mod still has the placeholder owner. Run: sh scripts/set-owner.sh $want"
+          if [ "$owner" != antonionardella ]; then
+            echo "::error::go.mod still has the original owner. Run: sh scripts/set-owner.sh $want"
             exit 1
           fi
           if [ "$owner" != "$want" ]; then
