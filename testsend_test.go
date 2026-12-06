@@ -397,32 +397,73 @@ func TestAnOffPrintersCameraIsTriedLastAndSaysThePrinterIsOff(t *testing.T) {
 	}
 }
 
-func TestACameraForAPrinterTheHostDoesNotListIsTriedLastAndDoesNotBreakTheTest(t *testing.T) {
+// The cameras setting holds a camera for every printer anyone chose one for. A
+// test is run by a person, and the printers listed to them are the ones they may
+// observe: a camera of any other printer is not asked for a picture, and its
+// printer is not named in what the person is told, even when every camera that
+// is asked fails.
+func TestACameraOfAPrinterTheCallerCannotSeeIsNeitherAskedNorNamed(t *testing.T) {
 	s := withRule(t, "started", func(r *Rule) { r.Image = imageCamera })
-	s.Cameras = map[string]string{"GONE": "cam-gone", "S2": "cam-two"}
+	s.Cameras = map[string]string{"HIDDEN-1": "cam-hidden", "S2": "cam-two", "HIDDEN-2": "cam-other"}
 
-	m, report := kitWith(testPrinter{ID: "d2", Name: "Core One", Serial: "S2"}).compose(context.Background(), s, "started", testNow)
+	var asked []string
 
-	// GONE sorts first, but it is not a printer the host has, so the listed
-	// printer's camera comes first and answers.
-	if string(m.Image) != "snap:cam-two" || report.Printer != "Core One" {
-		t.Fatalf("%+v", report)
+	kit := kitWith(testPrinter{ID: "d2", Name: "Core One", Serial: "S2"})
+	kit.snapshot = func(_ context.Context, _ Settings, camera string) ([]byte, string, error) {
+		asked = append(asked, camera)
+
+		return nil, "", errors.New("502")
+	}
+
+	m, report := kit.compose(context.Background(), s, "started", testNow)
+
+	if len(asked) != 1 || asked[0] != "cam-two" {
+		t.Errorf("cameras asked for a picture: %v, want only the one of the printer the caller can see", asked)
+	}
+
+	for _, leaked := range []string{"HIDDEN", "cam-hidden", "cam-other"} {
+		if strings.Contains(report.Problem, leaked) || strings.Contains(report.Printer, leaked) ||
+			strings.Contains(m.Title, leaked) || strings.Contains(m.Body, leaked) {
+			t.Errorf("%q, a printer the caller cannot see, is named: %+v / %q", leaked, report, m.Title)
+		}
 	}
 }
 
-func TestAnUnlistedPrinterIsNotCalledOffWhenTheListIsMissing(t *testing.T) {
+func TestACameraTestWithOnlyPrintersTheCallerCannotSeeSaysNoCameraAndAsksNone(t *testing.T) {
+	s := withRule(t, "started", func(r *Rule) { r.Image = imageCamera })
+	s.Cameras = map[string]string{"HIDDEN": "cam-hidden"}
+
+	kit := kitWith(testPrinter{ID: "d2", Name: "Core One", Serial: "S2"})
+	kit.snapshot = func(context.Context, Settings, string) ([]byte, string, error) {
+		t.Error("a camera of a printer the caller cannot see was asked for a picture")
+
+		return nil, "", errors.New("no")
+	}
+
+	_, report := kit.compose(context.Background(), s, "started", testNow)
+
+	if !strings.Contains(report.Problem, "none of the printers you can see has a camera chosen") || strings.Contains(report.Problem, "HIDDEN") {
+		t.Errorf("%q", report.Problem)
+	}
+}
+
+func TestWithNoListOfPrintersNoCameraIsTriedAndNoPrinterIsNamed(t *testing.T) {
 	s := withRule(t, "started", func(r *Rule) { r.Image = imageCamera })
 	s.Cameras = map[string]string{"S1": "cam-one"}
 
 	kit := testKit{
 		printers: func(context.Context, int) ([]testPrinter, error) { return nil, errors.New("no list") },
-		snapshot: func(context.Context, Settings, string) ([]byte, string, error) { return nil, "", errors.New("502") },
+		snapshot: func(context.Context, Settings, string) ([]byte, string, error) {
+			t.Error("a camera was asked for a picture with no list of the printers the caller can see")
+
+			return nil, "", errors.New("502")
+		},
 	}
 
 	_, report := kit.compose(context.Background(), s, "started", testNow)
 
-	if strings.Contains(report.Problem, "off") || !strings.Contains(report.Problem, "cam-one") {
-		t.Fatalf("%q", report.Problem)
+	if strings.Contains(report.Problem, "cam-one") || strings.Contains(report.Problem, "S1") {
+		t.Errorf("%q names a printer or camera nobody listed to the caller", report.Problem)
 	}
 }
 
@@ -430,13 +471,17 @@ func TestTheCamerasStopWhenThePictureBudgetIsSpentAndTheSendStillHasItsOwnTime(t
 	s := withRule(t, "started", func(r *Rule) { r.Image = imageCamera })
 	s.Cameras = map[string]string{}
 
+	var listed []testPrinter
+
 	for i := range 6 {
 		s.Cameras[fmt.Sprintf("S%d", i)] = fmt.Sprintf("cam-%d", i)
+		listed = append(listed, testPrinter{ID: fmt.Sprintf("d%d", i), Name: fmt.Sprintf("P%d", i), Serial: fmt.Sprintf("S%d", i)})
 	}
 
 	asked := 0
 	kit := testKit{
-		budget: 50 * time.Millisecond,
+		printers: func(context.Context, int) ([]testPrinter, error) { return listed, nil },
+		budget:   50 * time.Millisecond,
 		snapshot: func(ctx context.Context, _ Settings, _ string) ([]byte, string, error) {
 			asked++
 			<-ctx.Done()

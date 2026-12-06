@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/prusa3d/prusa-connect/sdk/busapi"
 	"github.com/prusa3d/prusa-connect/sdk/manifest"
+	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 	"gopkg.in/yaml.v3"
 )
 
@@ -571,5 +573,157 @@ func TestTheReleaseTheBinaryReportsIsTheManifestsVersion(t *testing.T) {
 
 	if got, want := fmt.Sprint(release), fmt.Sprint(declared.Version); got != want {
 		t.Errorf("main.go reports %s and module.yaml declares %s", got, want)
+	}
+}
+
+// What the status says names a printer and what it did, so it is shown to a person
+// only for the printers they may observe.
+func reportAbout(device string) statusReport {
+	return statusReport{
+		Configured: true, Listening: true, Events: 4, LastEventAt: "2026-11-29T12:00:00Z",
+		LastEvent:   &decision{Device: device, Event: "device.job.settled", Kind: "finished", Printer: "Core One", Decision: decidedQueued, At: "2026-11-29T12:00:00Z"},
+		LastMessage: &outcome{Device: device, Title: "Core One: print finished", At: "2026-11-29T12:00:01Z", OK: true},
+	}
+}
+
+func TestAStatusAboutAPrinterTheCallerMayObserveIsShownWhole(t *testing.T) {
+	got := reportAbout("p1").forCaller(func(string) bool { return true })
+
+	if got.LastEvent == nil || got.LastMessage == nil || got.LastEvent.Printer != "Core One" || got.LastMessage.Title == "" {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestAStatusAboutAPrinterTheCallerMayNotObserveLeavesItOutAltogether(t *testing.T) {
+	got := reportAbout("p1").forCaller(func(string) bool { return false })
+
+	if got.LastEvent != nil || got.LastMessage != nil {
+		t.Errorf("the entries about a printer the caller may not observe are still there: %+v / %+v", got.LastEvent, got.LastMessage)
+	}
+
+	// What does not name a printer stays, so a person who may see none still learns
+	// whether the extension is working.
+	if !got.Configured || !got.Listening || got.Events != 4 || got.LastEventAt == "" {
+		t.Errorf("the rest of the report was cut as well: %+v", got)
+	}
+}
+
+func TestAnEntryThatIsAboutNoPrinterIsNeverCheckedAndAlwaysShown(t *testing.T) {
+	asked := 0
+	got := reportAbout("").forCaller(func(string) bool { asked++; return false })
+
+	if got.LastEvent == nil || got.LastMessage == nil || asked != 0 {
+		t.Errorf("asked %d times, entries %+v / %+v", asked, got.LastEvent, got.LastMessage)
+	}
+}
+
+func TestAPrinterIsCheckedOnceHoweverManyEntriesAreAboutIt(t *testing.T) {
+	asked := map[string]int{}
+	_ = reportAbout("p1").forCaller(func(d string) bool { asked[d]++; return true })
+
+	if asked["p1"] != 1 {
+		t.Errorf("asked %v", asked)
+	}
+}
+
+func TestTheEntriesOfTwoPrintersAreCheckedApart(t *testing.T) {
+	r := reportAbout("p1")
+	r.LastMessage.Device = "p2"
+
+	got := r.forCaller(func(d string) bool { return d == "p1" })
+
+	if got.LastEvent == nil || got.LastMessage != nil {
+		t.Errorf("%+v / %+v", got.LastEvent, got.LastMessage)
+	}
+}
+
+func TestAReportIsNeverWrittenWithThePrintersId(t *testing.T) {
+	encoded, err := json.Marshal(reportAbout("5b0c1f3e-0000-4000-8000-00000000c0de"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(string(encoded), "5b0c1f3e") || strings.Contains(string(encoded), "device\"") {
+		t.Errorf("the id of a printer is in what the page is sent: %s", encoded)
+	}
+}
+
+func TestCuttingAReportDownLeavesTheOriginalAlone(t *testing.T) {
+	r := reportAbout("p1")
+	_ = r.forCaller(func(string) bool { return false })
+
+	if r.LastEvent == nil || r.LastMessage == nil {
+		t.Error("the tracker's own report was changed")
+	}
+}
+
+// The route asks as the caller, and a kit that cannot say who may observe what
+// shows nobody a printer.
+func TestTheStatusRouteShowsAPrinterOnlyToAPersonWhoMayObserveIt(t *testing.T) {
+	use(t, defaults(t))
+
+	kit := testKit{
+		status: func() statusReport { return reportAbout("p1") },
+		observable: func(_ context.Context, principal, device string) bool {
+			return principal == "person:alice" && device == "p1"
+		},
+	}
+
+	call := func(principal string) statusReport {
+		req, err := routesapi.Request{Method: http.MethodGet, Path: "/status", Principal: principal}.HTTP(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		rec := httptest.NewRecorder()
+		routes(func(context.Context, Message) error { return nil }, kit).ServeHTTP(rec, req)
+
+		var got statusReport
+		if err = json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("%v: %s", err, rec.Body)
+		}
+
+		if principal != "person:alice" && (strings.Contains(rec.Body.String(), "Core One") || strings.Contains(rec.Body.String(), "print finished")) {
+			t.Errorf("%s was told about a printer they may not observe: %s", principal, rec.Body)
+		}
+
+		return got
+	}
+
+	if got := call("person:alice"); got.LastEvent == nil || got.LastMessage == nil {
+		t.Errorf("alice: %+v", got)
+	}
+
+	if got := call("person:mallory"); got.LastEvent != nil || got.LastMessage != nil || !got.Listening {
+		t.Errorf("mallory: %+v", got)
+	}
+
+	if got := call(""); got.LastEvent != nil {
+		t.Errorf("a request that did not come through the host was shown a printer: %+v", got)
+	}
+
+	// With no way to check, no one is shown a printer.
+	rec := httptest.NewRecorder()
+	routes(func(context.Context, Message) error { return nil }, testKit{status: kit.status}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/status", nil))
+
+	if strings.Contains(rec.Body.String(), "Core One") {
+		t.Errorf("shown with no way to check: %s", rec.Body)
+	}
+}
+
+func TestTheReportSaysWhichBuildIsRunningAndSinceWhen(t *testing.T) {
+	c := newFakeClock()
+	a := &activity{now: c.now, started: c.t, version: "0.1.1"}
+
+	c.advance(time.Hour)
+
+	got := a.report(true)
+	if got.Version != "0.1.1" || got.StartedAt != "2026-11-29T12:00:00Z" {
+		t.Errorf("%+v", got)
+	}
+
+	// A new process says it is new.
+	if again := newActivity().report(true); again.StartedAt == "" {
+		t.Error("a new activity reports no start")
 	}
 }

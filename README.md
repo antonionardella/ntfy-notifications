@@ -57,7 +57,7 @@ sh scripts/bundle.sh linux_arm64             # one platform's release archive
 On the machine that runs Prusa Connect, with the archive for its platform:
 
 ```sh
-prusa-connect module add github.com/<your-github-name>/ntfy-notifications@0.1.1 \
+prusa-connect module add github.com/<your-github-name>/ntfy-notifications@0.1.4 \
   -from ntfy-notifications-linux_amd64.tar.gz -approve
 ```
 
@@ -70,11 +70,12 @@ A working **Send a test message** proves the extension can reach ntfy. It does n
 - **"Not receiving print events: ... takes observe ..."** The extension was installed without `-approve`, so Connect refuses it the events. Install it again with approval and restart Prusa Connect (a running server reads installs only when it starts; on Windows stop it first, because a running extension holds its binary open):
 
   ```sh
-  prusa-connect module add github.com/<your-github-name>/ntfy-notifications@0.1.1 \
+  prusa-connect module add github.com/<your-github-name>/ntfy-notifications@0.1.4 \
     -from ntfy-notifications-<platform>.tar.gz -approve
   ```
 
   `prusa-connect module list` shows what is installed. If settings were lost by the reinstall, enter the topic again.
+- **The line at the bottom of the card, "Extension version … running since …".** Check it first. If the version is not the one you installed, the server is still running the old build: it reads an install only when it starts, so restart Prusa Connect. If the time keeps moving to just now, the extension keeps restarting, and the log says why.
 - **"Receiving print events", and "No print event has arrived yet".** That is normal until a print starts, finishes or fails. Start a print, or let a simulated one run in the demo. A printer that Prusa Connect does not know yet sends nothing either.
 - **A line about the last print event.** Once one arrives, the card says what the extension decided about it and why. *A notification was made* means it is on its way, and the line after it says how that ended. *Ignored because that printer is muted*, *no notification because that type of message is switched off* (cancelled is off by default), *no topic is set*, and *already told about* are decisions you can change or expect. *Too many waiting*, *title and text came out empty* and *could not be read* are faults. The same decisions are in the server log as `print event handled`.
 - **"The last notification was not sent: ..."** The reason is ntfy's: a token that is not accepted, a topic the account may not write, an address that cannot be reached. Fix the setting it names. A message that fails for a reason that may pass (ntfy busy, no network) is tried again a few times first.
@@ -100,7 +101,7 @@ The extension publishes through Prusa's builder with **trusted publishing**: a G
 
    ```sh
    git init -b main && git add -A && git status    # no .core, node_modules, dist or .ui-stamp: .gitignore keeps them out
-   git commit -m "ntfy-notifications 0.1.1"
+   git commit -m "ntfy-notifications 0.1.4"
    gh repo create <github-owner>/ntfy-notifications --public --source=. --push
    ```
 
@@ -125,26 +126,26 @@ The extension publishes through Prusa's builder with **trusted publishing**: a G
 
 5. **A trusted publisher.** In the author console under *Trusted publishing*, add: the extension id `com.github.aux.<owner>.ntfy-notifications`, the repository `<owner>/ntfy-notifications`, the workflow file `release.yml`, and the environment `release`.
 
-6. **Release.** `version` in `module.yaml` and in `main.go` is `0.1.1`, and `CHANGELOG.md` has its section. Commit and push those, then:
+6. **Release.** `version` in `module.yaml` and in `main.go` is `0.1.4`, and `CHANGELOG.md` has its section. Commit and push those, then:
 
    ```sh
    sh scripts/release.sh --dry-run   # checks everything and prints what it would do
-   sh scripts/release.sh             # creates the release v0.1.1 on that exact commit
+   sh scripts/release.sh             # creates the release v0.1.4 on that exact commit
    ```
 
    The script refuses unless the version is the same in `module.yaml` and `main.go`, the changelog has its section, the working tree is clean, the commit is pushed and the tag is free, and it passes the commit to `gh release create --target`, with the changelog section as the notes. Approve the run when GitHub asks. A pre-release (a version such as `0.2.0-beta.1`) goes to the beta channel. The run's summary links to the extension in the author console, where every release still waits for review.
 
-   **A version is used once.** The marketplace has seen `0.1.0` even though it was rejected, so a fixed release needs a new version: raise it in `module.yaml` and `main.go`, add its section to `CHANGELOG.md`, commit and push, and run the script.
+   **A version is used once.** The marketplace remembers every version it has seen, a rejected one too, so a fixed release needs a new version: raise it in `module.yaml` and `main.go`, add its section to `CHANGELOG.md`, commit and push, and run the script.
 
    **If the marketplace still shows the old version**, the release was made from a commit that does not have the new one. The marketplace reads the version from `module.yaml` in the commit the tag points at, not from your working copy. Check, in this order:
 
    ```sh
-   git show v0.1.1:module.yaml | grep '^version'   # what the tag really contains
-   git log --oneline -1 v0.1.1                      # which commit the tag is on
+   git show v0.1.4:module.yaml | grep '^version'   # what the tag really contains
+   git log --oneline -1 v0.1.4                      # which commit the tag is on
    git log origin/main --oneline -3                 # is the bump among the pushed commits?
    ```
 
-   The usual cause is `gh release create` run before the bump was committed and pushed: GitHub then tags the last pushed commit. The `guard` job in `release.yml` stops such a run with the message *"This release is tagged 'v…', but module.yaml in the tagged commit says version …"*, so look at the failed run under Actions. A tag that is on the wrong commit is not moved: delete the release and the tag (`gh release delete v0.1.1 --cleanup-tag`), push the bump, and run the script.
+   The usual cause is `gh release create` run before the bump was committed and pushed: GitHub then tags the last pushed commit. The `guard` job in `release.yml` stops such a run with the message *"This release is tagged 'v…', but module.yaml in the tagged commit says version …"*, so look at the failed run under Actions. A tag that is on the wrong commit is not moved: delete the release and the tag (`gh release delete v0.1.4 --cleanup-tag`), push the bump, and run the script.
 
 For the next release, raise `version` in `module.yaml`, add it to `CHANGELOG.md`, commit, and publish a release tagged `v<version>`. Anyone can check where an archive came from with `gh attestation verify <archive> --repo <owner>/ntfy-notifications`.
 

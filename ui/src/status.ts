@@ -35,6 +35,10 @@ export interface Decision {
 
 /** What the extension reports. Times are RFC 3339 in UTC, or empty. */
 export interface Status {
+  /** The release of the running extension. */
+  version: string;
+  /** When its process began, RFC 3339 in UTC. It changes when it restarts. */
+  started_at: string;
   configured: boolean;
   listening: boolean;
   last_error: string;

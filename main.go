@@ -52,7 +52,7 @@ import (
 // manifest's, and the host holds the two to each other.
 const (
 	name    = "ntfy-notifications"
-	release = extension.Version("0.1.3")
+	release = extension.Version("0.1.4")
 )
 
 // held is the settings this module is running on. It is an atomic value because
@@ -131,6 +131,7 @@ func run() error {
 	// What the page's status shows: whether print events arrive, and what
 	// became of the last message.
 	act := newActivity()
+	act.version = fmt.Sprint(release)
 
 	// What the per-type tests reach: the printers, the print each last had, and
 	// the two kinds of picture. A test runs for a person, so the printers and
@@ -165,6 +166,11 @@ func run() error {
 		thumbnail: pictures.Thumbnail,
 		snapshot:  pictures.Snapshot,
 		status:    func() statusReport { return act.report(settings().configured()) },
+		observable: func(ctx context.Context, principal, device string) bool {
+			_, err := devices.Get(ctx, deviceapi.GetParams{ID: device, Principal: principal})
+
+			return err == nil
+		},
 	}
 
 	maps.Copy(serves, methods(send, kit))
@@ -262,13 +268,20 @@ func routes(send func(context.Context, Message) error, kit testKit) http.Handler
 	// What the module can say about itself, so the page can show why nothing
 	// arrives: whether the host delivers print events, and what became of the
 	// last message. It reads no setting and sends nothing.
-	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
+	//
+	// It names printers and says what they did, so it answers each person only
+	// about the printers they may observe, which the host says when asked as them.
+	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		report := statusReport{Configured: settings().configured()}
 		if kit.status != nil {
 			report = kit.status()
 		}
 
-		answer(w, http.StatusOK, report)
+		principal := routesapi.PrincipalOf(r)
+
+		answer(w, http.StatusOK, report.forCaller(func(device string) bool {
+			return kit.observable != nil && kit.observable(r.Context(), principal, device)
+		}))
 	})
 
 	mux.HandleFunc("POST /test", func(w http.ResponseWriter, r *http.Request) {

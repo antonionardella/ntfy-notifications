@@ -165,8 +165,8 @@ func (f *follower) window(ctx context.Context, w busapi.Window) error {
 // decide records what became of an event, in the log and for the page. A print
 // that is passed over for a good reason looks exactly like one that is lost, so
 // every reason says so.
-func (f *follower) decide(ctx context.Context, event, kind, printer, code string) {
-	f.act.decided(event, kind, printer, code)
+func (f *follower) decide(ctx context.Context, event, kind, device, printer, code string) {
+	f.act.decided(event, kind, device, printer, code)
 	f.log.InfoContext(ctx, "print event handled", "event", event, "kind", kind, "printer", printer, "decision", code)
 }
 
@@ -188,7 +188,7 @@ func (f *follower) handle(ctx context.Context, raw json.RawMessage) {
 		envelope.Type == event.TypeDeviceDeparted
 
 	if followed && !current.configured() {
-		f.decide(ctx, envelope.Type, "", "", decidedNoTopic)
+		f.decide(ctx, envelope.Type, "", origin.ID(), "", decidedNoTopic)
 
 		return
 	}
@@ -258,14 +258,14 @@ func (f *follower) job(ctx context.Context, s Settings, envelope event.Envelope,
 
 	if err := json.Unmarshal(envelope.Data, &ids); err != nil {
 		f.log.WarnContext(ctx, "an event could not be read", "type", envelope.Type, "error", err)
-		f.decide(ctx, envelope.Type, "", "", decidedUnreadble)
+		f.decide(ctx, envelope.Type, "", deviceID, "", decidedUnreadble)
 
 		return
 	}
 
 	key := envelope.Type + "/" + ids.JobID
 	if ids.JobID != "" && f.known(key) {
-		f.decide(ctx, envelope.Type, "", "", decidedDuplicate)
+		f.decide(ctx, envelope.Type, "", deviceID, "", decidedDuplicate)
 
 		return
 	}
@@ -285,7 +285,7 @@ func (f *follower) job(ctx context.Context, s Settings, envelope event.Envelope,
 
 	if task == nil || !f.queue(ctx, task, key) {
 		if task != nil {
-			f.decide(ctx, envelope.Type, "", name, decidedQueueFull)
+			f.decide(ctx, envelope.Type, "", deviceID, name, decidedQueueFull)
 		}
 
 		// A start that is never queued never does its work, so what waits on it
@@ -307,14 +307,14 @@ func (f *follower) job(ctx context.Context, s Settings, envelope event.Envelope,
 // waiting on it if the work is never queued. Nil work means nothing to do.
 func (f *follower) started(ctx context.Context, s Settings, envelope event.Envelope, jobID, deviceID, name, serial string) (work, *openJob) {
 	if s.muted(serial) {
-		f.decide(ctx, envelope.Type, "", name, decidedMuted)
+		f.decide(ctx, envelope.Type, "", deviceID, name, decidedMuted)
 
 		return nil, nil
 	}
 
 	var started event.JobStarted
 	if json.Unmarshal(envelope.Data, &started) != nil {
-		f.decide(ctx, envelope.Type, "", name, decidedUnreadble)
+		f.decide(ctx, envelope.Type, "", deviceID, name, decidedUnreadble)
 
 		return nil, nil
 	}
@@ -322,12 +322,12 @@ func (f *follower) started(ctx context.Context, s Settings, envelope event.Envel
 	kind, facts, err := jobFacts(name, envelope.Type, envelope.Data, s.location())
 	if err != nil {
 		f.log.WarnContext(ctx, "an event could not be turned into a message", "type", envelope.Type, "error", err)
-		f.decide(ctx, envelope.Type, "", name, decidedUnreadble)
+		f.decide(ctx, envelope.Type, "", deviceID, name, decidedUnreadble)
 
 		return nil, nil
 	}
 
-	f.decide(ctx, envelope.Type, kind, name, decidedQueued)
+	f.decide(ctx, envelope.Type, kind, deviceID, name, decidedQueued)
 
 	open := newOpenJob(jobID, started.Path, fileOf(started.DisplayName, started.Path))
 
@@ -364,7 +364,7 @@ func (f *follower) settled(ctx context.Context, s Settings, envelope event.Envel
 	delete(f.jobs, deviceID)
 
 	if s.muted(serial) {
-		f.decide(ctx, envelope.Type, "", name, decidedMuted)
+		f.decide(ctx, envelope.Type, "", deviceID, name, decidedMuted)
 
 		return nil
 	}
@@ -372,12 +372,12 @@ func (f *follower) settled(ctx context.Context, s Settings, envelope event.Envel
 	kind, facts, err := jobFacts(name, envelope.Type, envelope.Data, s.location())
 	if err != nil {
 		f.log.WarnContext(ctx, "an event could not be turned into a message", "type", envelope.Type, "error", err)
-		f.decide(ctx, envelope.Type, "", name, decidedUnreadble)
+		f.decide(ctx, envelope.Type, "", deviceID, name, decidedUnreadble)
 
 		return nil
 	}
 
-	f.decide(ctx, envelope.Type, kind, name, decidedQueued)
+	f.decide(ctx, envelope.Type, kind, deviceID, name, decidedQueued)
 
 	return func(ctx context.Context) (Message, bool) {
 		open.wait(ctx)
@@ -395,11 +395,12 @@ func (f *follower) message(ctx context.Context, s Settings, kind string, facts f
 			code = decidedSwitchOff
 		}
 
-		f.decide(ctx, "", kind, facts.vals["printer"], code)
+		f.decide(ctx, "", kind, deviceID, facts.vals["printer"], code)
 
 		return Message{}, false
 	}
 
+	message.Device = deviceID
 	message.Image, message.ImageType = f.picture(ctx, s, s.Rules[kind], deviceID, serial, open)
 
 	return message, true
@@ -509,7 +510,7 @@ func (f *follower) issues(ctx context.Context, s Settings, envelope event.Envelo
 
 	name, serial := f.who(ctx, deviceID)
 	if s.muted(serial) {
-		f.decide(ctx, envelope.Type, "attention", name, decidedMuted)
+		f.decide(ctx, envelope.Type, "attention", deviceID, name, decidedMuted)
 
 		return
 	}
@@ -519,14 +520,14 @@ func (f *follower) issues(ctx context.Context, s Settings, envelope event.Envelo
 	}
 	open := f.jobs[deviceID]
 
-	f.decide(ctx, envelope.Type, "attention", name, decidedQueued)
+	f.decide(ctx, envelope.Type, "attention", deviceID, name, decidedQueued)
 
 	if !f.queue(ctx, func(ctx context.Context) (Message, bool) {
 		f.addPrint(ctx, vals, deviceID)
 
 		return f.message(ctx, s, "attention", facts{vals: vals}, deviceID, serial, open)
 	}, "attention") {
-		f.decide(ctx, envelope.Type, "attention", name, decidedQueueFull)
+		f.decide(ctx, envelope.Type, "attention", deviceID, name, decidedQueueFull)
 	}
 }
 
@@ -544,21 +545,21 @@ func (f *follower) offline(ctx context.Context, s Settings, deviceID string) {
 
 	name, serial := f.who(ctx, deviceID)
 	if s.muted(serial) {
-		f.decide(ctx, event.TypeDevicePresenceChanged, "lost", name, decidedMuted)
+		f.decide(ctx, event.TypeDevicePresenceChanged, "lost", deviceID, name, decidedMuted)
 
 		return
 	}
 
 	vals := map[string]string{"printer": printerName(name), "file": open.file}
 
-	f.decide(ctx, event.TypeDevicePresenceChanged, "lost", name, decidedQueued)
+	f.decide(ctx, event.TypeDevicePresenceChanged, "lost", deviceID, name, decidedQueued)
 
 	if !f.queue(ctx, func(ctx context.Context) (Message, bool) {
 		f.addPrint(ctx, vals, deviceID)
 
 		return f.message(ctx, s, "lost", facts{vals: vals}, deviceID, serial, nil)
 	}, "lost") {
-		f.decide(ctx, event.TypeDevicePresenceChanged, "lost", name, decidedQueueFull)
+		f.decide(ctx, event.TypeDevicePresenceChanged, "lost", deviceID, name, decidedQueueFull)
 	}
 }
 

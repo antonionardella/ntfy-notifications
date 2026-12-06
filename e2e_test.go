@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -503,6 +504,10 @@ func TestEndToEndTheStatusReportsWhatHappened(t *testing.T) {
 		return fmt.Sprintf("titles %v\n%s", titles(t, got, mu), m.stderr.String())
 	})
 
+	if first := m.status(t); first.Version != fmt.Sprint(release) || first.StartedAt == "" {
+		t.Errorf("the status does not say which build is running: %+v", first)
+	}
+
 	var report statusReport
 
 	waitFor(t, "the status to show the outcome", 5*time.Second, func() bool {
@@ -682,6 +687,175 @@ func TestEndToEndTheEventsOfAPrintAreLookedUpAsTheModuleItself(t *testing.T) {
 	for _, p := range principals {
 		if p != "" {
 			t.Errorf("an event's printer was looked up as %q, not as the module", p)
+		}
+	}
+}
+
+// connectOnAnAllowedPort is a fake Prusa Connect server on a port the module
+// accepts for its address, that answers a camera's snapshot and notes who asked
+// for which.
+func connectOnAnAllowedPort(t *testing.T) (*httptest.Server, func() []string) {
+	t.Helper()
+
+	var (
+		mu    sync.Mutex
+		asked []string
+	)
+
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.URL.Path)
+		mu.Unlock()
+
+		if r.Header.Get("Authorization") != "Bearer connect-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+
+			return
+		}
+
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write([]byte("\xff\xd8\xffJPEGDATA"))
+	}))
+
+	for _, port := range connectPorts {
+		listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+		if err != nil {
+			continue
+		}
+
+		_ = server.Listener.Close()
+		server.Listener = listener
+		server.Start()
+		t.Cleanup(server.Close)
+
+		return server, func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+
+			return append([]string(nil), asked...)
+		}
+	}
+
+	t.Skipf("none of the ports %v is free here, and the module accepts no other for the Connect address", connectPorts)
+
+	return nil, nil
+}
+
+// The cameras setting names a camera for every printer anyone chose one for. A
+// camera test asked for by a person who may not observe that printer must not
+// photograph it, and must not say what it is called. This is the same test run
+// for two people, over the wire, against a Connect that notes what is asked of it.
+func TestEndToEndACameraTestPhotographsOnlyWhatTheCallerMayObserve(t *testing.T) {
+	ntfy, _, _ := ntfyOnAnAllowedPort(t)
+	connect, asked := connectOnAnAllowedPort(t)
+
+	config := map[string]any{
+		"ntfy_url": ntfy.URL, "ntfy_topic": "e2e_topic",
+		"connect_url": connect.URL, "connect_token": "connect-token",
+		"cameras":        `{"` + e2ePrinterSerial + `":"bench-cam","HIDDEN-SERIAL":"secret-cam"}`,
+		"image_finished": "camera",
+	}
+
+	m := startModule(t, hostConfig(t, config), nil)
+
+	run := func(principal string) (printer, problem string) {
+		code, body := m.route(t, http.MethodPost, "/test", principal, `{"kind":"finished"}`)
+		if code != http.StatusOK {
+			t.Fatalf("POST /test for %s answered %d: %s", principal, code, body)
+		}
+
+		var answer struct {
+			Printer string `json:"printer"`
+			Problem string `json:"picture_problem"`
+		}
+
+		if err := json.Unmarshal(body, &answer); err != nil {
+			t.Fatal(err)
+		}
+
+		return answer.Printer, answer.Problem
+	}
+
+	printer, problem := run("person:alice")
+	if printer != e2ePrinterName || problem != "" {
+		t.Errorf("alice: printer %q, problem %q", printer, problem)
+	}
+
+	if got := asked(); len(got) != 1 || got[0] != "/api/v1/cameras/bench-cam/snapshot" {
+		t.Fatalf("after alice, Connect was asked for %v: want her printer's camera and nothing else", got)
+	}
+
+	before := len(asked())
+	printer, problem = run("person:mallory")
+
+	if got := asked(); len(got) != before {
+		t.Errorf("Connect was asked for a picture on behalf of a person who may observe no printer: %v", got[before:])
+	}
+
+	for _, leaked := range []string{e2ePrinterName, e2ePrinterSerial, "bench-cam", "HIDDEN-SERIAL", "secret-cam"} {
+		if strings.Contains(printer, leaked) || strings.Contains(problem, leaked) {
+			t.Errorf("mallory was told %q: printer %q, problem %q", leaked, printer, problem)
+		}
+	}
+
+	if printer != samplePrinter {
+		t.Errorf("mallory was shown the printer %q, not the sample", printer)
+	}
+}
+
+// The status says which printer did what, and so it is for the printers the
+// person asking may observe. Here the module follows a real print, and two
+// people ask what happened: the host shows the printer to one and not the other.
+func TestEndToEndTheStatusNamesAPrinterOnlyToAPersonWhoMayObserveIt(t *testing.T) {
+	server, got, mu := ntfyOnAnAllowedPort(t)
+
+	m := startModule(t, hostConfig(t, map[string]any{"ntfy_url": server.URL, "ntfy_topic": "e2e_topic"}), nil)
+
+	m.feed.windows <- busapi.Window{Events: []json.RawMessage{startedFrame(t), settledFrame(t, event.JobFinished)}, Cursor: "c1"}
+
+	waitFor(t, "both notifications", 8*time.Second, func() bool { return len(titles(t, got, mu)) >= 2 }, func() string { return m.stderr.String() })
+
+	var alice statusReport
+
+	waitFor(t, "the status to show the outcome to a person who may see the printer", 5*time.Second, func() bool {
+		code, body := m.route(t, http.MethodGet, "/status", "person:alice", "")
+		if code != http.StatusOK || json.Unmarshal(body, &alice) != nil {
+			return false
+		}
+
+		return alice.LastMessage != nil
+	}, func() string { return fmt.Sprintf("%+v", alice) })
+
+	if alice.LastEvent == nil || alice.LastEvent.Printer != e2ePrinterName || !strings.Contains(alice.LastMessage.Title, e2ePrinterName) {
+		t.Errorf("alice, who may observe the printer: %+v / %+v", alice.LastEvent, alice.LastMessage)
+	}
+
+	code, body := m.route(t, http.MethodGet, "/status", "person:mallory", "")
+	if code != http.StatusOK {
+		t.Fatalf("GET /status for mallory answered %d: %s", code, body)
+	}
+
+	for _, leaked := range []string{e2ePrinterName, "print finished", "benchy", e2ePrinterID} {
+		if strings.Contains(string(body), leaked) {
+			t.Errorf("mallory, who may not observe the printer, was told %q: %s", leaked, body)
+		}
+	}
+
+	var mallory statusReport
+	if err := json.Unmarshal(body, &mallory); err != nil {
+		t.Fatal(err)
+	}
+
+	// She still learns whether the extension works, which names no printer.
+	if mallory.LastEvent != nil || mallory.LastMessage != nil || !mallory.Listening || mallory.Events != 2 {
+		t.Errorf("mallory: %+v", mallory)
+	}
+
+	// The host was asked about the printer as each of them.
+	principals := m.fleet.called("get")
+	for _, want := range []string{"person:alice", "person:mallory"} {
+		if !slices.Contains(principals, want) {
+			t.Errorf("the host was never asked whether %s may observe the printer: %v", want, principals)
 		}
 	}
 }

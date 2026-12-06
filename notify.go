@@ -16,6 +16,10 @@ type Message struct {
 	Priority int
 	// Tags are ntfy tags, in order. An emoji short code becomes an emoji.
 	Tags []string
+	// Device is the printer the message is about, as the host names it, or empty
+	// for a message that is about none (a test). It is never sent anywhere: it is
+	// how the status page leaves out a printer from a person who may not see it.
+	Device string
 	// Image is a picture to attach, and ImageType its media type. Nil is none.
 	Image     []byte
 	ImageType string

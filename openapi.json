@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ntfy-notifications",
-    "version": "0.1.1",
+    "version": "0.1.4",
     "description": "The routes ntfy-notifications serves. Every path is relative to the mount the host assigns, and the host serves this document rebased under it at <mount>/openapi.json."
   },
   "paths": {
@@ -198,6 +198,14 @@
                         }
                       ],
                       "description": "What the extension decided about the last print event it follows, or null when none has come."
+                    },
+                    "version": {
+                      "type": "string",
+                      "description": "The release of the running extension, as in its manifest."
+                    },
+                    "started_at": {
+                      "type": "string",
+                      "description": "When this process of the extension began, RFC 3339 in UTC. It changes when the extension restarts."
                     }
                   },
                   "required": [
@@ -208,7 +216,9 @@
                     "events",
                     "last_event_at",
                     "last_message",
-                    "last_event"
+                    "last_event",
+                    "version",
+                    "started_at"
                   ]
                 }
               }

@@ -15,6 +15,8 @@ import {
 } from './status';
 
 const status = (over: Partial<Status> = {}): Status => ({
+  version: '0.1.1',
+  started_at: '2026-11-29T11:00:00Z',
   configured: true,
   listening: false,
   last_error: '',

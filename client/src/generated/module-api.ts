@@ -111,6 +111,10 @@ export interface operations {
                             /** @description When it was decided, RFC 3339 in UTC. */
                             at: string;
                         } | null;
+                        /** @description The release of the running extension, as in its manifest. */
+                        version: string;
+                        /** @description When this process of the extension began, RFC 3339 in UTC. It changes when the extension restarts. */
+                        started_at: string;
                     };
                 };
             };

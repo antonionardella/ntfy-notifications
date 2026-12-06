@@ -501,6 +501,16 @@
           </div>
         {/each}
       </div>
+      {#if status && status.version !== ''}
+        <p
+          class="border-t border-border px-5 py-2 text-xs text-muted-foreground"
+        >
+          {t('ntfy.status.running', {
+            version: status.version,
+            time: readableTime(status.started_at),
+          })}
+        </p>
+      {/if}
       {#if status && needsGrantHint(status)}
         <div
           class="flex flex-col gap-3 border-t border-warning bg-warning-surface px-5 py-4 text-sm text-warning-text"

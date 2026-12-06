@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -50,6 +49,11 @@ type testKit struct {
 	// status says what the module can tell of itself. Nil says only whether it
 	// is set up.
 	status func() statusReport
+
+	// observable says whether a person may observe a printer: whether the host
+	// shows it to them. Nil says no one may, so a report about a printer is not
+	// shown to a person it cannot be checked for.
+	observable func(ctx context.Context, principal, device string) bool
 }
 
 // principalKey is the key of the person a request is for in its context.
@@ -173,64 +177,56 @@ func (k testKit) pick(ctx context.Context, s Settings, mode string, printers []t
 
 	switch mode {
 	case imageCamera:
-		serials := make([]string, 0, len(s.Cameras))
-		for serial, camera := range s.Cameras {
-			if camera != "" {
-				serials = append(serials, serial)
+		// Only the printers the host listed for the person who asked are tried.
+		// The cameras setting holds a camera for every printer anyone chose one
+		// for, and a printer this person may not observe is neither listed to
+		// them nor photographed for them, nor named in what they are told.
+		var withCamera []*testPrinter
+
+		for i := range printers {
+			if printers[i].Serial != "" && s.Cameras[printers[i].Serial] != "" {
+				withCamera = append(withCamera, &printers[i])
 			}
 		}
 
-		sort.Strings(serials)
-
 		// The cameras of printers that are on come first: a printer that is off
 		// has a camera that is off, and trying it first only costs the wait.
-		// A printer the host did not list is unknown, not off: it goes last, and
-		// is not said to be off.
-		listed := func(serial string) int {
-			return slices.IndexFunc(printers, func(p testPrinter) bool { return p.Serial == serial })
-		}
-		away := func(serial string) bool {
-			i := listed(serial)
+		sort.SliceStable(withCamera, func(a, b int) bool {
+			if withCamera[a].Away != withCamera[b].Away {
+				return !withCamera[a].Away
+			}
 
-			return i < 0 || printers[i].Away
-		}
+			return withCamera[a].Serial < withCamera[b].Serial
+		})
 
-		sort.SliceStable(serials, func(a, b int) bool { return !away(serials[a]) && away(serials[b]) })
-
-		if len(serials) == 0 {
-			return picked{printer: first, problem: "no printer has a camera chosen, in the Printers section"}
+		if len(withCamera) == 0 {
+			return picked{printer: first, problem: "none of the printers you can see has a camera chosen, in the Printers section"}
 		}
 
 		if k.snapshot == nil {
 			return picked{printer: first, problem: "pictures are not available"}
 		}
 
-		// Every camera is tried in serial order. The first that answers goes with
+		// Every camera is tried in that order. The first that answers goes with
 		// the message, and each that did not is named with its printer, so a
 		// camera that is down is not hidden by one that works.
 		var failed []string
 
-		for _, serial := range serials {
+		for _, printer := range withCamera {
 			if ctx.Err() != nil {
 				failed = append(failed, "picture timed out before every camera was tried")
 
 				break
 			}
 
-			printer := &testPrinter{Name: serial, Serial: serial}
-
-			if i := listed(serial); i >= 0 {
-				printer = &printers[i]
-			}
-
-			data, mt, err := k.snapshot(ctx, s, s.Cameras[serial])
+			data, mt, err := k.snapshot(ctx, s, s.Cameras[printer.Serial])
 			if err != nil {
 				note := ""
-				if i := listed(serial); i >= 0 && printers[i].Away {
+				if printer.Away {
 					note = " (the printer is off)"
 				}
 
-				failed = append(failed, fmt.Sprintf("the camera %s of %s%s: %s", s.Cameras[serial], printerName(printer.Name), note, err))
+				failed = append(failed, fmt.Sprintf("the camera %s of %s%s: %s", s.Cameras[printer.Serial], printerName(printer.Name), note, err))
 
 				continue
 			}

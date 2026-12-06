@@ -163,5 +163,6 @@
   "ntfy.status.value.decision.unreadable": "Unreadable event",
   "ntfy.printers.muted": "Muted",
   "ntfy.account.optional": "Optional",
-  "ntfy.status.grant.copy": "Command"
+  "ntfy.status.grant.copy": "Command",
+  "ntfy.status.running": "Extension version {version}, running since {time}."
 }

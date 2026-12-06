@@ -25,6 +25,12 @@ type activity struct {
 	mu  sync.Mutex
 	now func() time.Time
 
+	// version and started say which build this is and since when it has run, so
+	// that a page can tell a reinstall that took effect from one a running server
+	// has not read yet, and a module that keeps restarting from one that does not.
+	version string
+	started time.Time
+
 	// attempting is when the open subscription began, zero while none is open.
 	attempting time.Time
 	// received is whether the open subscription has delivered a window.
@@ -57,6 +63,9 @@ const (
 
 // decision is what became of one event the module follows.
 type decision struct {
+	// Device is the printer the event was about, as the host names it, and is
+	// never written out (see outcome).
+	Device string `json:"-"`
 	// Event is the type of event as the host names it.
 	Event string `json:"event"`
 	// Kind is the type of message it called for, such as finished, when that was
@@ -71,6 +80,9 @@ type decision struct {
 
 // outcome is what became of one notification.
 type outcome struct {
+	// Device is the printer the message was about. It is never written out: it is
+	// how a report is cut down to what the person asking may see.
+	Device string `json:"-"`
 	Title  string `json:"title"`
 	At     string `json:"at"`
 	OK     bool   `json:"ok"`
@@ -80,6 +92,10 @@ type outcome struct {
 // statusReport is what GET /status answers. Times are RFC 3339 in UTC, or empty
 // when the thing has not happened since the module started.
 type statusReport struct {
+	// Version is the release of the running module, and StartedAt when this
+	// process began, RFC 3339 in UTC.
+	Version     string   `json:"version"`
+	StartedAt   string   `json:"started_at"`
 	Configured  bool     `json:"configured"`
 	Listening   bool     `json:"listening"`
 	LastError   string   `json:"last_error"`
@@ -92,7 +108,7 @@ type statusReport struct {
 	LastEvent *decision `json:"last_event"`
 }
 
-func newActivity() *activity { return &activity{now: time.Now} }
+func newActivity() *activity { return &activity{now: time.Now, started: time.Now()} }
 
 func (a *activity) clock() time.Time {
 	if a.now != nil {
@@ -158,7 +174,7 @@ func (a *activity) delivered(m Message, err error, secrets ...string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	done := &outcome{Title: clip(m.Title, maxTitle), At: a.clock().UTC().Format(time.RFC3339), OK: err == nil}
+	done := &outcome{Device: m.Device, Title: clip(m.Title, maxTitle), At: a.clock().UTC().Format(time.RFC3339), OK: err == nil}
 
 	if err != nil {
 		done.Reason = clip(scrub(strings.Join(strings.Fields(reasonOf(err)), " "), secrets...), maxReason)
@@ -169,7 +185,7 @@ func (a *activity) delivered(m Message, err error, secrets ...string) {
 
 // decided notes what became of an event. It overwrites the last, so a message
 // that was queued and then found to be switched off ends as that.
-func (a *activity) decided(event, kind, printer, code string) {
+func (a *activity) decided(event, kind, device, printer, code string) {
 	if a == nil {
 		return
 	}
@@ -177,7 +193,7 @@ func (a *activity) decided(event, kind, printer, code string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	a.lastEvent = &decision{Event: event, Kind: kind, Printer: clip(printer, maxTitle), Decision: code, At: a.clock().UTC().Format(time.RFC3339)}
+	a.lastEvent = &decision{Device: device, Event: event, Kind: kind, Printer: clip(printer, maxTitle), Decision: code, At: a.clock().UTC().Format(time.RFC3339)}
 }
 
 // reasonOf is what to say of an error that kept a message from being sent.
@@ -187,6 +203,35 @@ func reasonOf(err error) string {
 	}
 
 	return err.Error()
+}
+
+// forCaller cuts a report down to what one person may see. The last print event
+// and the last message name a printer, and say what it did, so each is left out
+// unless the person may observe that printer. mayObserve is asked once per
+// printer, and is never asked about an entry that is about none.
+func (r statusReport) forCaller(mayObserve func(device string) bool) statusReport {
+	known := map[string]bool{}
+	allowed := func(device string) bool {
+		if device == "" {
+			return true
+		}
+
+		if _, asked := known[device]; !asked {
+			known[device] = mayObserve(device)
+		}
+
+		return known[device]
+	}
+
+	if r.LastEvent != nil && !allowed(r.LastEvent.Device) {
+		r.LastEvent = nil
+	}
+
+	if r.LastMessage != nil && !allowed(r.LastMessage.Device) {
+		r.LastMessage = nil
+	}
+
+	return r
 }
 
 // report is what the module can say now.
@@ -199,10 +244,15 @@ func (a *activity) report(configured bool) statusReport {
 	defer a.mu.Unlock()
 
 	out := statusReport{
+		Version:    a.version,
 		Configured: configured,
 		Listening:  !a.attempting.IsZero() && (a.received || a.clock().Sub(a.attempting) >= listenAfter),
 		LastError:  a.lastErr,
 		Events:     a.events,
+	}
+
+	if !a.started.IsZero() {
+		out.StartedAt = a.started.UTC().Format(time.RFC3339)
 	}
 
 	if !a.lastErrAt.IsZero() {
